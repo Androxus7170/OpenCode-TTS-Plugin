@@ -36,14 +36,17 @@ type PendingStart = {
 
 export type PowerShellPlayerOptions = {
   readonly scriptPath?: string
+  readonly binary?: string
   readonly voice?: string
 }
 
 /** Owns the persistent PowerShell process and its JSON line protocol. */
 export class PowerShellPlayer implements Player {
   readonly #scriptPath: string
+  readonly #binary: string | undefined
   readonly #voice: string | undefined
   #process: ChildProcessWithoutNullStreams | undefined
+
   #nextId = 1
   #pending = new Map<number, PendingStart>()
   #playingId: number | undefined
@@ -52,7 +55,12 @@ export class PowerShellPlayer implements Player {
 
   constructor(options: PowerShellPlayerOptions = {}) {
     this.#scriptPath = options.scriptPath ?? DEFAULT_SCRIPT
+    this.#binary = options.binary
     this.#voice = options.voice
+  }
+
+  get pid(): number | undefined {
+    return this.#process?.pid
   }
 
   async play(text: string, rate: number): Promise<void> {
@@ -112,7 +120,7 @@ export class PowerShellPlayer implements Player {
   }
 
   #spawn(): ChildProcessWithoutNullStreams {
-    const binary = Bun.which("pwsh") ?? Bun.which("powershell.exe")
+    const binary = this.#binary ?? Bun.which("pwsh") ?? Bun.which("powershell.exe")
     if (!binary) throw new Error("No se encontró PowerShell (pwsh ni powershell.exe).")
     const child = spawn(
       binary,
@@ -122,7 +130,9 @@ export class PowerShellPlayer implements Player {
     this.#process = child
     child.stderr.resume()
     createInterface({ input: child.stdout }).on("line", (line) => this.#receive(line))
-    child.once("exit", () => this.#exited(child))
+    child.once("exit", () => this.#shutdown(child, "El proceso de voz se cerró inesperadamente."))
+    // A spawn that fails asynchronously must reject the order instead of crashing the host.
+    child.once("error", (error) => this.#shutdown(child, error.message))
     return child
   }
 
@@ -165,15 +175,14 @@ export class PowerShellPlayer implements Player {
     }
   }
 
-  #exited(child: ChildProcessWithoutNullStreams) {
+  #shutdown(child: ChildProcessWithoutNullStreams, message: string) {
     if (this.#process !== child) return
     this.#process = undefined
     const pending = [...this.#pending.values()]
     this.#pending.clear()
-    for (const speak of pending) speak.reject(new Error("El proceso de voz se cerró inesperadamente."))
-    if (pending.length === 0 && this.#playingId !== undefined) {
-      this.#onError?.("El proceso de voz se cerró inesperadamente.")
-    }
+    for (const speak of pending) speak.reject(new Error(message))
+    // With a pending order its rejection already warns; otherwise warn once for the lost playback.
+    if (pending.length === 0 && this.#playingId !== undefined) this.#onError?.(message)
     this.#playingId = undefined
   }
 }

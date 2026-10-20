@@ -4,6 +4,7 @@ import { Readable } from "node:stream"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { rmSync, writeFileSync } from "node:fs"
+import { silentWav } from "./silent-wav.ts"
 
 const script = join(import.meta.dir, "..", "src", "player.ps1")
 const windows = process.platform === "win32"
@@ -54,26 +55,7 @@ function startWorker() {
   }
 }
 
-function silentWav(seconds: number): Buffer {
-  const rate = 8000
-  const samples = Math.round(rate * seconds)
-  const data = Buffer.alloc(samples * 2)
-  const header = Buffer.alloc(44)
-  header.write("RIFF", 0)
-  header.writeUInt32LE(36 + data.length, 4)
-  header.write("WAVE", 8)
-  header.write("fmt ", 12)
-  header.writeUInt32LE(16, 16)
-  header.writeUInt16LE(1, 20)
-  header.writeUInt16LE(1, 22)
-  header.writeUInt32LE(rate, 24)
-  header.writeUInt32LE(rate * 2, 28)
-  header.writeUInt16LE(2, 32)
-  header.writeUInt16LE(16, 34)
-  header.write("data", 36)
-  header.writeUInt32LE(data.length, 40)
-  return Buffer.concat([header, data])
-}
+
 
 describe.skipIf(!windows || !binary)("player.ps1", () => {
   test(

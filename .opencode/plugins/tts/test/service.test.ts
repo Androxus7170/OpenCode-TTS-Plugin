@@ -265,7 +265,7 @@ describe("play, pause and stop", () => {
     ])
   })
 
-  test("a player failure stops playback and warns", async () => {
+  test("a player failure stops playback, warns once and the next play works", async () => {
     const { service, player, notices } = setup()
     service.update([user("lee"), assistant(text("Hola."))])
     await service.play()
@@ -273,6 +273,9 @@ describe("play, pause and stop", () => {
     player.fail("No se encontró la voz configurada.")
     expect(service.state()).toBe("idle")
     expect(notices).toEqual(["No se encontró la voz configurada."])
+
+    expect(await service.play()).toBe(true)
+    expect(service.state()).toBe("playing")
   })
 
   test("a play order that cannot start warns and returns to idle", async () => {
@@ -285,6 +288,37 @@ describe("play, pause and stop", () => {
     expect(notices).toHaveLength(1)
     expect(notices[0]).toContain("no se pudo lanzar pwsh")
   })
+  test("a report that arrives while paused discards the paused session", async () => {
+    const { service, player, notices } = setup()
+    service.update([user("primero"), assistant(text("Primero."))])
+    await service.play()
+    service.pause()
+
+    service.update([user("segundo"), assistant(text("Segundo."))])
+    expect(service.state()).toBe("idle")
+    expect(player.orders.at(-1)).toEqual({ type: "stop" })
+    expect(notices).toEqual([])
+
+    expect(await service.play()).toBe(true)
+    expect(player.orders.at(-1)).toEqual({ type: "play", text: "Segundo.", rate: 4 })
+  })
+
+  test("a report that arrives while playing does not interrupt it", async () => {
+    const { service, player } = setup()
+    service.update([user("primero"), assistant(text("Primero."))])
+    await service.play()
+
+    service.update([user("segundo"), assistant(text("Segundo."))])
+    expect(service.state()).toBe("playing")
+    expect(player.orders).toEqual([{ type: "play", text: "Primero.", rate: 4 }])
+
+    player.ended()
+    expect(service.state()).toBe("idle")
+    expect(await service.play()).toBe(true)
+    expect(player.orders.at(-1)).toEqual({ type: "play", text: "Segundo.", rate: 4 })
+  })
+
+
 
   test("stop while starting cancels the pending play", async () => {
     const { service, player } = setup()
@@ -572,4 +606,20 @@ describe("google engine", () => {
     expect(service.state()).toBe("idle")
     expect(filesIn(dir)).toEqual([])
   })
+  test("a new report while paused removes the paused fragments", async () => {
+    const { service, player, dir } = googleSetup()
+    service.update([user("lee"), assistant(text(report))])
+    await service.play()
+    await settle()
+    expect(filesIn(dir).length).toBeGreaterThan(0)
+
+    service.pause()
+    service.update([user("nuevo"), assistant(text(first))])
+
+    expect(service.state()).toBe("idle")
+    expect(player.orders.at(-1)).toEqual({ type: "stop" })
+    expect(filesIn(dir)).toEqual([])
+  })
+
+
 })

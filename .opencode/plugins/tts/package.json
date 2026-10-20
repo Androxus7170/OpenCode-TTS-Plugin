@@ -1,6 +1,6 @@
 {
   "name": "opencode-plugin-tts",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Lee en voz alta el informe del último turno en la TUI de opencode.",
   "type": "module",
   "license": "MIT",
@@ -11,7 +11,9 @@
   "files": [
     "index.ts",
     "tui.tsx",
-    "src"
+    "src",
+    "README.md",
+    "LICENSE"
   ],
   "peerDependencies": {
     "@opencode/plugin": ">=2.0.32",
