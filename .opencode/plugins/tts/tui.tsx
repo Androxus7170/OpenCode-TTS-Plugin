@@ -13,7 +13,12 @@ export default Plugin.define({
     })
 
     const onTurnEnd = (event: { readonly data: { readonly sessionID: string } }) => {
-      service.update(context.data.session.message.list(event.data.sessionID))
+      const sessionID = event.data.sessionID
+      // Reads come from the local cache; refresh it before selecting the report.
+      void context.data.session.message
+        .sync(sessionID)
+        .catch(() => {})
+        .then(() => service.update(context.data.session.message.list(sessionID)))
     }
     const stopSucceeded = context.data.on("session.execution.succeeded", onTurnEnd)
     const stopFailed = context.data.on("session.execution.failed", onTurnEnd)
