@@ -28,8 +28,12 @@ export function selectReport(messages: readonly Message[]): string | undefined {
 }
 
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/
-const TABLE_SEPARATOR = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/
 const HORIZONTAL_RULE = /^\s*([-*_])(?:\s*\1){2,}\s*$/
+
+function isTableSeparator(line: string): boolean {
+  if (!line.includes("|")) return false
+  return line.replace(/^\||\|$/g, "").split("|").every((cell) => /^\s*:?-{3,}:?\s*$/.test(cell))
+}
 
 /**
  * Turns the report markdown into the text that will be spoken.
@@ -52,7 +56,7 @@ export function flattenMarkdown(markdown: string): string {
     }
 
     const trimmed = line.trim()
-    if (TABLE_SEPARATOR.test(trimmed)) continue
+    if (isTableSeparator(trimmed)) continue
     // shortcut: a line containing a pipe is treated as a table row; upgrade to block detection if prose with pipes appears.
     if (trimmed.includes("|")) {
       const cells = trimmed
