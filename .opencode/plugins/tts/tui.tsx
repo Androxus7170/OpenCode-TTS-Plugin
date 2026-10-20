@@ -3,7 +3,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import { createSignal } from "solid-js"
 import { PowerShellPlayer } from "./src/player.ts"
 import { DEFAULT_RATE, MAX_RATE, MIN_RATE } from "./src/rate.ts"
-import { createTtsService, type TtsEngine, type TtsNotice } from "./src/service.ts"
+import { createTtsService, type TtsEngine, type TtsNotice, type TtsState } from "./src/service.ts"
 
 function validRate(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= MIN_RATE && value <= MAX_RATE
@@ -20,6 +20,8 @@ function validLanguage(value: unknown): string | undefined {
     ? value.trim()
     : undefined
 }
+
+const icon = (state: TtsState) => (state === "playing" ? "⏸" : state === "starting" ? "…" : "▶")
 
 export default Plugin.define({
   id: "opencode-plugin-tts.tui",
@@ -119,7 +121,7 @@ export default Plugin.define({
             fg={context.theme.text.base}
             onMouseUp={() => (state() === "playing" ? void service.pause() : void service.play())}
           >
-            {state() === "playing" || state() === "starting" ? "⏸" : "▶"}
+            {icon(state())}
           </text>
           <text
             fg={state() === "idle" ? context.theme.text.muted : context.theme.text.base}

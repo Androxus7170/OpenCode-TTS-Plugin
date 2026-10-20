@@ -52,7 +52,12 @@ export function createTtsService({
   let generation = 0
   let session: GoogleSession | undefined
 
-  const clean = (current: GoogleSession) => rmSync(current.dir, { recursive: true, force: true })
+  // Windows may still hold the last fragment open; cleanup must never break a state change.
+  const clean = (current: GoogleSession) => {
+    try {
+      rmSync(current.dir, { recursive: true, force: true })
+    } catch {}
+  }
 
   const listeners = new Set<(state: TtsState) => void>()
 
@@ -67,10 +72,8 @@ export function createTtsService({
     setState("idle")
     const current = session
     session = undefined
-    if (current) {
-      clean(current)
-      player.stop()
-    }
+    player.stop()
+    if (current) clean(current)
     notify?.({ variant: "error", message })
   }
 
@@ -88,6 +91,11 @@ export function createTtsService({
     mkdirSync(current.dir, { recursive: true })
     const file = join(current.dir, `${index}.mp3`)
     writeFileSync(file, audio)
+    // A stop may have cleaned the session while the request was in flight.
+    if (current.token !== generation) {
+      clean(current)
+      return undefined
+    }
     return file
   }
 
@@ -221,8 +229,8 @@ export function createTtsService({
       generation += 1
       const current = session
       session = undefined
-      if (current) clean(current)
       player.stop()
+      if (current) clean(current)
       setState("idle")
       return true
     },
@@ -231,8 +239,8 @@ export function createTtsService({
       generation += 1
       const current = session
       session = undefined
-      if (current) clean(current)
       player.stop()
+      if (current) clean(current)
       setState("idle")
     },
   }
