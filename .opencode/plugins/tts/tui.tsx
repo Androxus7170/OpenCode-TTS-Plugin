@@ -65,7 +65,7 @@ export default Plugin.define({
       if (parsed === undefined) {
         notify({ variant: "warning", message: `language inválido; se usa ${systemLanguage}.` })
       } else {
-        language = parsed
+        language = parsed.split("-")[0].toLowerCase()
       }
     }
 
