@@ -130,4 +130,23 @@ describe.skipIf(!windows || !binary)("player.ps1", () => {
     { timeout: 20_000 },
   )
 
+  test(
+    "reports an error for an unplayable file and keeps serving",
+    async () => {
+      const file = join(tmpdir(), `opencode-tts-corrupt-${process.pid}-${Date.now()}.mp3`)
+      writeFileSync(file, Buffer.alloc(2048, 0x41))
+      const worker = startWorker()
+      try {
+        await worker.send({ id: 1, type: "play", file, rate: 1 })
+        await worker.next((event) => event.type === "error" && event.id === 1, 5_000)
+
+        await worker.send({ id: 2, type: "voices" })
+        await worker.next((event) => event.type === "voices" && event.id === 2, 5_000)
+      } finally {
+        await worker.close()
+        rmSync(file, { force: true })
+      }
+    },
+    { timeout: 20_000 },
+  )
 })

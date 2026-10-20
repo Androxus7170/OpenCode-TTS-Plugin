@@ -99,6 +99,12 @@ while ($true) {
                             Start-Sleep -Milliseconds 10
                         }
                         Start-Sleep -Milliseconds 50
+                        # A corrupt file or a missing codec leaves Position at 0 with no duration.
+                        if ($media.Position.TotalMilliseconds -le 0 -and -not $media.NaturalDuration.HasTimeSpan) {
+                            $media.Close()
+                            $mediaId = $null
+                            throw 'No se pudo reproducir el audio (archivo inválido o códec ausente).'
+                        }
                         # SpeedRatio changes speed, not pitch: at 1.5x Google raises the tone (known limit).
                         $media.SpeedRatio = $rate
                         $mediaId = $id
