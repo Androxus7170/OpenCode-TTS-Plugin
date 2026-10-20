@@ -1,16 +1,43 @@
 import { Plugin } from "@opencode/plugin/tui"
-import { PreviewPlayer } from "./src/player.ts"
-import { createTtsService } from "./src/service.ts"
+import { PowerShellPlayer } from "./src/player.ts"
+import { DEFAULT_RATE, MAX_RATE, MIN_RATE } from "./src/rate.ts"
+import { createTtsService, type TtsNotice } from "./src/service.ts"
+
+function validRate(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= MIN_RATE && value <= MAX_RATE
+    ? value
+    : undefined
+}
+
+function validVoice(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined
+}
 
 export default Plugin.define({
   id: "opencode-plugin-tts.tui",
   setup(context) {
-    const service = createTtsService({
-      player: new PreviewPlayer((text) =>
-        context.ui.toast.show({ title: "TTS", message: text, variant: "info" }),
-      ),
-      notify: (notice) => context.ui.toast.show(notice),
-    })
+    const notify = (notice: TtsNotice) => context.ui.toast.show(notice)
+
+    let rate = DEFAULT_RATE
+    if (context.options.rate !== undefined) {
+      const parsed = validRate(context.options.rate)
+      if (parsed === undefined) {
+        notify({ variant: "warning", message: `rate inválido; se usa ${DEFAULT_RATE}.` })
+      } else {
+        rate = parsed
+      }
+    }
+
+    let voice: string | undefined
+    if (context.options.voice !== undefined) {
+      voice = validVoice(context.options.voice)
+      if (voice === undefined && context.options.voice !== "") {
+        notify({ variant: "warning", message: "voice inválido; se usa la voz del sistema." })
+      }
+    }
+
+    const player = new PowerShellPlayer({ voice })
+    const service = createTtsService({ player, notify, rate })
 
     const onTurnEnd = (event: { readonly data: { readonly sessionID: string } }) => {
       const sessionID = event.data.sessionID
@@ -31,7 +58,7 @@ export default Plugin.define({
           title: "TTS: leer el informe",
           slash: { name: "tts-play" },
           run: () => {
-            service.play()
+            void service.play()
           },
         },
         {
@@ -56,6 +83,7 @@ export default Plugin.define({
     return () => {
       stopSucceeded()
       stopFailed()
+      player.dispose()
     }
   },
 })
