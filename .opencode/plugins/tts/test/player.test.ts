@@ -135,4 +135,48 @@ describe.skipIf(!windows || !binary)("PowerShellPlayer", () => {
     },
     { timeout: 30_000 },
   )
+
+  test(
+    "ignores stale ended events and those arriving after stop",
+    async () => {
+      const player = new PowerShellPlayer({
+        scriptPath: join(import.meta.dir, "fixtures", "event-worker.ps1"),
+      })
+      let count = 0
+      player.onEnded(() => count++)
+
+      try {
+        await player.play("uno", 0)
+        await Bun.sleep(250)
+        expect(count).toBe(1)
+
+        await player.play("dos", 0)
+        player.stop()
+        await Bun.sleep(250)
+        expect(count).toBe(1)
+      } finally {
+        player.dispose()
+      }
+    },
+    { timeout: 20_000 },
+  )
+
+  test(
+    "dispose rejects a pending start without an uncaught EPIPE",
+    async () => {
+      const player = new PowerShellPlayer({
+        scriptPath: join(import.meta.dir, "fixtures", "never-ack.ps1"),
+      })
+      const playing = player.play("hola", 0)
+      const pid = player.pid
+      expect(pid).toBeGreaterThan(0)
+
+      player.dispose()
+
+      await expect(playing).rejects.toThrow("El reproductor se cerró.")
+      expect(player.pid).toBeUndefined()
+      await waitFor(() => !alive(pid!))
+    },
+    { timeout: 20_000 },
+  )
 })
