@@ -1,4 +1,6 @@
+/** @jsxImportSource @opentui/solid */
 import { Plugin } from "@opencode/plugin/tui"
+import { createSignal } from "solid-js"
 import { PowerShellPlayer } from "./src/player.ts"
 import { DEFAULT_RATE, MAX_RATE, MIN_RATE } from "./src/rate.ts"
 import { createTtsService, type TtsNotice } from "./src/service.ts"
@@ -80,7 +82,31 @@ export default Plugin.define({
       ],
     }))
 
+    const [state, setState] = createSignal(service.state())
+    const offState = service.subscribe(setState)
+    const offSlot = context.ui.slot({
+      append: "prompt.footer.status",
+      render: () => (
+        <box flexDirection="row" gap={1}>
+          <text
+            fg={context.theme.text.base}
+            onMouseUp={() => (state() === "playing" ? void service.pause() : void service.play())}
+          >
+            {state() === "playing" || state() === "starting" ? "⏸" : "▶"}
+          </text>
+          <text
+            fg={state() === "idle" ? context.theme.text.muted : context.theme.text.base}
+            onMouseUp={() => service.stop()}
+          >
+            ■
+          </text>
+        </box>
+      ),
+    })
+
     return () => {
+      offSlot()
+      offState()
       stopSucceeded()
       stopFailed()
       player.dispose()

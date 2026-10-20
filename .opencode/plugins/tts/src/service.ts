@@ -20,16 +20,23 @@ export function createTtsService({ player, notify, rate = DEFAULT_RATE }: TtsSer
   let report: string | undefined
   let state: TtsState = "idle"
   let generation = 0
+  const listeners = new Set<(state: TtsState) => void>()
+
+  const setState = (next: TtsState) => {
+    if (state === next) return
+    state = next
+    for (const listener of listeners) listener(next)
+  }
 
   const fail = (message: string) => {
     generation += 1
-    state = "idle"
+    setState("idle")
     notify?.({ variant: "error", message })
   }
 
   player.onEnded(() => {
     generation += 1
-    state = "idle"
+    setState("idle")
   })
   player.onError(fail)
 
@@ -39,11 +46,17 @@ export function createTtsService({ player, notify, rate = DEFAULT_RATE }: TtsSer
     },
     report: () => report,
     state: () => state,
+    subscribe(listener: (state: TtsState) => void) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
     async play() {
       if (state === "playing" || state === "starting") return false
       if (state === "paused") {
         player.resume()
-        state = "playing"
+        setState("playing")
         return true
       }
       if (report === undefined) return false
@@ -53,15 +66,15 @@ export function createTtsService({ player, notify, rate = DEFAULT_RATE }: TtsSer
         return false
       }
       const token = (generation += 1)
-      state = "starting"
+      setState("starting")
       try {
         await player.play(text, engineRate)
         if (token !== generation) return false
-        state = "playing"
+        setState("playing")
         return true
       } catch (error) {
         if (token !== generation) return false
-        state = "idle"
+        setState("idle")
         notify?.({ variant: "error", message: error instanceof Error ? error.message : String(error) })
         return false
       }
@@ -69,14 +82,14 @@ export function createTtsService({ player, notify, rate = DEFAULT_RATE }: TtsSer
     pause() {
       if (state !== "playing") return false
       player.pause()
-      state = "paused"
+      setState("paused")
       return true
     },
     stop() {
       if (state === "idle") return false
       generation += 1
       player.stop()
-      state = "idle"
+      setState("idle")
       return true
     },
   }
