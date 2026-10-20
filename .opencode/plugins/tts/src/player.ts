@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url"
 
 export type PlayerOrder =
   | { readonly type: "play"; readonly text: string; readonly rate: number }
+  | { readonly type: "play-file"; readonly file: string; readonly speed: number }
   | { readonly type: "pause" }
   | { readonly type: "resume" }
   | { readonly type: "stop" }
@@ -11,6 +12,8 @@ export type PlayerOrder =
 export interface Player {
   /** Speaks the text and resolves once the engine accepted the order. */
   play(text: string, rate: number): Promise<void>
+  /** Plays an audio file and resolves once the engine accepted the order. */
+  playFile(file: string, speed: number): Promise<void>
   pause(): void
   resume(): void
   stop(): void
@@ -26,7 +29,7 @@ type PlayerEvent = {
   readonly message?: string
 }
 
-type PendingSpeak = {
+type PendingStart = {
   readonly resolve: () => void
   readonly reject: (error: Error) => void
 }
@@ -42,8 +45,8 @@ export class PowerShellPlayer implements Player {
   readonly #voice: string | undefined
   #process: ChildProcessWithoutNullStreams | undefined
   #nextId = 1
-  #pending = new Map<number, PendingSpeak>()
-  #speakingId: number | undefined
+  #pending = new Map<number, PendingStart>()
+  #playingId: number | undefined
   #onEnded: (() => void) | undefined
   #onError: ((message: string) => void) | undefined
 
@@ -53,13 +56,21 @@ export class PowerShellPlayer implements Player {
   }
 
   async play(text: string, rate: number): Promise<void> {
+    return this.#start({ type: "speak", text, rate, voice: this.#voice })
+  }
+
+  async playFile(file: string, speed: number): Promise<void> {
+    return this.#start({ type: "play", file, speed })
+  }
+
+  async #start(order: object): Promise<void> {
     const child = this.#process ?? this.#spawn()
     if (!child.stdin.writable) throw new Error("El proceso de voz no acepta órdenes.")
 
     const id = this.#nextId++
     const started = new Promise<void>((resolve, reject) => this.#pending.set(id, { resolve, reject }))
     try {
-      child.stdin.write(`${JSON.stringify({ id, type: "speak", text, rate, voice: this.#voice })}\n`)
+      child.stdin.write(`${JSON.stringify({ id, ...order })}\n`)
     } catch (error) {
       this.#pending.delete(id)
       throw error
@@ -130,14 +141,14 @@ export class PowerShellPlayer implements Player {
     }
 
     if (event.type === "started" && typeof event.id === "number") {
-      this.#speakingId = event.id
+      this.#playingId = event.id
       this.#pending.get(event.id)?.resolve()
       this.#pending.delete(event.id)
       return
     }
 
     if (event.type === "ended") {
-      if (event.id === this.#speakingId) this.#speakingId = undefined
+      if (event.id === this.#playingId) this.#playingId = undefined
       this.#onEnded?.()
       return
     }
@@ -160,9 +171,10 @@ export class PowerShellPlayer implements Player {
     const pending = [...this.#pending.values()]
     this.#pending.clear()
     for (const speak of pending) speak.reject(new Error("El proceso de voz se cerró inesperadamente."))
-    if (pending.length === 0 && this.#speakingId !== undefined) {
+    if (pending.length === 0 && this.#playingId !== undefined) {
       this.#onError?.("El proceso de voz se cerró inesperadamente.")
     }
-    this.#speakingId = undefined
+    this.#playingId = undefined
   }
 }
+
