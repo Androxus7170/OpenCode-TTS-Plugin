@@ -150,6 +150,8 @@ export class PowerShellPlayer implements Player {
     )
     this.#process = child
     child.stderr.resume()
+    // An in-flight write can emit EPIPE when the worker dies; without a listener Bun kills the host.
+    child.stdin.on("error", () => {})
     createInterface({ input: child.stdout }).on("line", (line) => this.#receive(line))
     child.once("exit", () => this.#shutdown(child, "El proceso de voz se cerró inesperadamente."))
     // A spawn that fails asynchronously must reject the order instead of crashing the host.

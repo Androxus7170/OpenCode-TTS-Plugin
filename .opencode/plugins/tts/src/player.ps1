@@ -70,8 +70,8 @@ while ($true) {
                         if ($rate -lt -10) { $rate = -10 } elseif ($rate -gt 10) { $rate = 10 }
                         $synth.Rate = $rate
 
-                        if ($order.mute) { $synth.SetOutputToNull() } else { $synth.SetOutputToDefaultAudioDevice() }
                         Reset-Speech
+                        if ($order.mute) { $synth.SetOutputToNull() } else { $synth.SetOutputToDefaultAudioDevice() }
                         $synth.SpeakAsync($text) | Out-Null
                         $currentId = $id
                         Emit ([ordered]@{ type = 'started'; id = $id })
@@ -95,7 +95,7 @@ while ($true) {
                         $media.Play()
                         # WPF starts from a false position if SpeedRatio is set before playback advances.
                         $watch = [Diagnostics.Stopwatch]::StartNew()
-                        while ($media.Position.TotalMilliseconds -le 0 -and $watch.ElapsedMilliseconds -lt 250) {
+                        while ($media.Position.TotalMilliseconds -le 0 -and $watch.ElapsedMilliseconds -lt 1000) {
                             Start-Sleep -Milliseconds 10
                         }
                         Start-Sleep -Milliseconds 50
