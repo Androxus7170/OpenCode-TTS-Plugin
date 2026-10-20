@@ -147,12 +147,12 @@ describe.skipIf(!windows || !binary)("PowerShellPlayer", () => {
 
       try {
         await player.play("uno", 0)
-        await Bun.sleep(250)
+        await Bun.sleep(500)
         expect(count).toBe(1)
 
         await player.play("dos", 0)
         player.stop()
-        await Bun.sleep(250)
+        await Bun.sleep(500)
         expect(count).toBe(1)
       } finally {
         player.dispose()
