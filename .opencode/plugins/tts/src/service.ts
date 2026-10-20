@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { chunkText } from "./chunk.ts"
+import { splitFragments } from "./fragments.ts"
 import { synthesize as synthesizeGoogle } from "./google.ts"
 import type { Player } from "./player.ts"
 import { DEFAULT_RATE, toPlaybackRate, toSpeechRate } from "./rate.ts"
@@ -12,7 +12,7 @@ export type TtsState = "idle" | "starting" | "playing" | "paused"
 export type TtsEngine = "sapi" | "google"
 
 export type TtsNotice = {
-  readonly variant: "info" | "warning" | "error"
+  readonly variant: "warning" | "error"
   readonly message: string
 }
 
@@ -24,11 +24,12 @@ export type TtsServiceOptions = {
   readonly language?: string
   readonly synthesize?: (text: string) => Promise<Uint8Array>
   readonly tempDir?: string
+  readonly startingNoticeMs?: number
 }
 
 type GoogleSession = {
   readonly token: number
-  readonly chunks: readonly string[]
+  readonly fragments: readonly string[]
   readonly dir: string
   index: number
   next?: Promise<string | undefined>
@@ -44,6 +45,7 @@ export function createTtsService({
   language,
   synthesize = (text) => synthesizeGoogle(text, { language }),
   tempDir = join(tmpdir(), "opencode-tts"),
+  startingNoticeMs = 2000,
 }: TtsServiceOptions) {
   const engineRate = toSpeechRate(rate)
   const playbackRate = toPlaybackRate(rate)
@@ -51,6 +53,7 @@ export function createTtsService({
   let state: TtsState = "idle"
   let generation = 0
   let session: GoogleSession | undefined
+  let startingTimer: ReturnType<typeof setTimeout> | undefined
 
   // Windows may still hold the last fragment open; cleanup must never break a state change.
   const clean = (current: GoogleSession) => {
@@ -64,16 +67,30 @@ export function createTtsService({
   const setState = (next: TtsState) => {
     if (state === next) return
     state = next
+    clearTimeout(startingTimer)
+    startingTimer = undefined
+    if (next === "starting") {
+      startingTimer = setTimeout(() => {
+        startingTimer = undefined
+        if (state === "starting") {
+          notify?.({ variant: "warning", message: "La reproducción tarda más de lo esperado en empezar." })
+        }
+      }, startingNoticeMs)
+    }
     for (const listener of listeners) listener(next)
   }
 
-  const fail = (message: string) => {
+  const resetPlayback = () => {
     generation += 1
-    setState("idle")
     const current = session
     session = undefined
     player.stop()
     if (current) clean(current)
+    setState("idle")
+  }
+
+  const fail = (message: string) => {
+    resetPlayback()
     notify?.({ variant: "error", message })
   }
 
@@ -86,7 +103,7 @@ export function createTtsService({
   }
 
   const load = async (current: GoogleSession, index: number): Promise<string | undefined> => {
-    const audio = await synthesize(current.chunks[index])
+    const audio = await synthesize(current.fragments[index])
     if (current.token !== generation) return undefined
     mkdirSync(current.dir, { recursive: true })
     const file = join(current.dir, `${index}.mp3`)
@@ -100,7 +117,7 @@ export function createTtsService({
   }
 
   const prefetch = (current: GoogleSession, index: number) => {
-    if (index >= current.chunks.length) return
+    if (index >= current.fragments.length) return
     current.next = load(current, index).catch((error: unknown) => {
       if (current.token === generation) fail(errorMessage(error))
       return undefined
@@ -110,7 +127,7 @@ export function createTtsService({
   const advance = async (current: GoogleSession) => {
     if (current.token !== generation) return
     current.index += 1
-    if (current.index >= current.chunks.length) {
+    if (current.index >= current.fragments.length) {
       finish(current)
       return
     }
@@ -138,14 +155,14 @@ export function createTtsService({
   }
 
   const playGoogle = async (text: string): Promise<boolean> => {
-    const chunks = chunkText(text)
-    if (chunks.length === 0) return false
+    const fragments = splitFragments(text)
+    if (fragments.length === 0) return false
 
     const token = (generation += 1)
     setState("starting")
     const current: GoogleSession = {
       token,
-      chunks,
+      fragments,
       dir: join(tempDir, `session-${process.pid}-${token}`),
       index: 0,
     }
@@ -177,25 +194,16 @@ export function createTtsService({
   })
   player.onError(fail)
 
-  const halt = () => {
-    generation += 1
-    const current = session
-    session = undefined
-    player.stop()
-    if (current) clean(current)
-    setState("idle")
-  }
-
   const stop = () => {
     if (state === "idle") return false
-    halt()
+    resetPlayback()
     return true
   }
 
   return {
     update(messages: readonly Message[]) {
       report = selectReport(messages)
-      if (state === "paused") halt()
+      if (state === "paused") resetPlayback()
     },
     report: () => report,
     state: () => state,
@@ -229,8 +237,7 @@ export function createTtsService({
         return true
       } catch (error) {
         if (token !== generation) return false
-        setState("idle")
-        notify?.({ variant: "error", message: errorMessage(error) })
+        fail(errorMessage(error))
         return false
       }
     },
@@ -242,8 +249,10 @@ export function createTtsService({
     },
     stop,
     dispose() {
+      clearTimeout(startingTimer)
+      startingTimer = undefined
       if (state === "idle" && session === undefined) return
-      halt()
+      resetPlayback()
     },
   }
 }

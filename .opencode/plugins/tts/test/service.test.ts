@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Player, PlayerOrder } from "../src/player.ts"
-import { createTtsService, type TtsState } from "../src/service.ts"
+import { createTtsService, type TtsNotice, type TtsState } from "../src/service.ts"
 import type { Message, Part } from "../src/report.ts"
 
 const user = (text: string): Message => ({ type: "user", text })
@@ -58,13 +58,14 @@ class FakePlayer implements Player {
   }
 }
 
-function setup(options: { rate?: number } = {}) {
+function setup(options: { rate?: number; startingNoticeMs?: number } = {}) {
   const player = new FakePlayer()
-  const notices: string[] = []
+  const notices: TtsNotice[] = []
   const service = createTtsService({
     player,
-    notify: (notice) => notices.push(notice.message),
+    notify: (notice) => notices.push(notice),
     rate: options.rate,
+    startingNoticeMs: options.startingNoticeMs,
   })
   return { service, player, notices }
 }
@@ -204,7 +205,7 @@ describe("markdown flattening", () => {
     expect(await service.play()).toBe(false)
     expect(player.orders).toEqual([])
     expect(notices).toHaveLength(1)
-    expect(notices[0]).toContain("texto")
+    expect(notices[0].message).toContain("texto")
   })
 })
 
@@ -229,6 +230,38 @@ describe("play, pause and stop", () => {
     gate.resolve()
     expect(await played).toBe(true)
     expect(service.state()).toBe("playing")
+  })
+
+  test("a slow start warns after the notice delay", async () => {
+    const { service, player, notices } = setup({ startingNoticeMs: 10 })
+    service.update([user("lee"), assistant(text("Hola."))])
+    const gate = Promise.withResolvers<void>()
+    player.nextPlay = gate.promise
+
+    const played = service.play()
+    await Bun.sleep(50)
+
+    expect(service.state()).toBe("starting")
+    expect(notices).toEqual([
+      { variant: "warning", message: "La reproducción tarda más de lo esperado en empezar." },
+    ])
+
+    gate.resolve()
+    expect(await played).toBe(true)
+    expect(service.state()).toBe("playing")
+    expect(notices).toHaveLength(1)
+    service.dispose()
+  })
+
+  test("a fast start does not warn", async () => {
+    const { service, notices } = setup({ startingNoticeMs: 10 })
+    service.update([user("lee"), assistant(text("Hola."))])
+
+    expect(await service.play()).toBe(true)
+    await Bun.sleep(50)
+
+    expect(notices).toEqual([])
+    service.dispose()
   })
 
   test("pause pauses, play resumes and stop resets", async () => {
@@ -272,7 +305,7 @@ describe("play, pause and stop", () => {
 
     player.fail("No se encontró la voz configurada.")
     expect(service.state()).toBe("idle")
-    expect(notices).toEqual(["No se encontró la voz configurada."])
+    expect(notices).toEqual([{ variant: "error", message: "No se encontró la voz configurada." }])
 
     expect(await service.play()).toBe(true)
     expect(service.state()).toBe("playing")
@@ -286,7 +319,7 @@ describe("play, pause and stop", () => {
     expect(await service.play()).toBe(false)
     expect(service.state()).toBe("idle")
     expect(notices).toHaveLength(1)
-    expect(notices[0]).toContain("no se pudo lanzar pwsh")
+    expect(notices[0].message).toContain("no se pudo lanzar pwsh")
   })
   test("a report that arrives while paused discards the paused session", async () => {
     const { service, player, notices } = setup()
@@ -515,11 +548,11 @@ describe("google engine", () => {
     expect(filesIn(dir)).toEqual([])
 
     expect(requests).toEqual([first, second, third])
-    for (const chunk of requests) expect(chunk.length).toBeLessThanOrEqual(180)
+    for (const fragment of requests) expect(fragment.length).toBeLessThanOrEqual(180)
     expect(requests.join(" ")).toBe(report)
   })
 
-  test("applies the shared rate as playback speed", async () => {
+  test("applies the shared rate to Google playback", async () => {
     const { service, player } = googleSetup({ rate: 0.75 })
     service.update([user("lee"), assistant(text(first))])
     expect(await service.play()).toBe(true)

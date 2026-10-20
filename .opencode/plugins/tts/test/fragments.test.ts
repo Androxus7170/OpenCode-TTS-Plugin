@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { chunkText, MAX_CHUNK } from "../src/chunk.ts"
+import { splitFragments, MAX_FRAGMENT } from "../src/fragments.ts"
 
 type Case = {
   readonly name: string
@@ -10,7 +10,7 @@ type Case = {
 
 const cases: readonly Case[] = [
   {
-    name: "groups short sentences into one chunk",
+    name: "groups short sentences into one fragment",
     text: "Uno. Dos. Tres.",
     expected: ["Uno. Dos. Tres."],
   },
@@ -49,31 +49,31 @@ const cases: readonly Case[] = [
   },
 ]
 
-describe("chunkText", () => {
+describe("splitFragments", () => {
   for (const { name, text, limit, expected } of cases) {
     test(name, () => {
-      const chunks = chunkText(text, limit)
-      if (expected) expect(chunks).toEqual(expected)
-      const max = limit ?? MAX_CHUNK
-      for (const chunk of chunks) expect(chunk.length).toBeLessThanOrEqual(max)
+      const fragments = splitFragments(text, limit)
+      if (expected) expect(fragments).toEqual(expected)
+      const max = limit ?? MAX_FRAGMENT
+      for (const fragment of fragments) expect(fragment.length).toBeLessThanOrEqual(max)
     })
   }
 
   test("never loses text when splitting a long report", () => {
     const sentence = `${"palabra ".repeat(20).trim()}.`
     const text = Array.from({ length: 12 }, () => sentence).join(" ")
-    const chunks = chunkText(text)
+    const fragments = splitFragments(text)
 
-    expect(chunks.length).toBeGreaterThan(1)
-    for (const chunk of chunks) expect(chunk.length).toBeLessThanOrEqual(MAX_CHUNK)
-    expect(chunks.join(" ")).toBe(text)
+    expect(fragments.length).toBeGreaterThan(1)
+    for (const fragment of fragments) expect(fragment.length).toBeLessThanOrEqual(MAX_FRAGMENT)
+    expect(fragments.join(" ")).toBe(text)
   })
 
   test("keeps an oversized word inside a sentence within the limit", () => {
     const word = "x".repeat(400)
-    const chunks = chunkText(`antes ${word} despues`)
+    const fragments = splitFragments(`antes ${word} despues`)
 
-    for (const chunk of chunks) expect(chunk.length).toBeLessThanOrEqual(MAX_CHUNK)
-    expect(chunks.join(" ").replaceAll(" ", "")).toBe(`antes${word}despues`)
+    for (const fragment of fragments) expect(fragment.length).toBeLessThanOrEqual(MAX_FRAGMENT)
+    expect(fragments.join(" ").replaceAll(" ", "")).toBe(`antes${word}despues`)
   })
 })
