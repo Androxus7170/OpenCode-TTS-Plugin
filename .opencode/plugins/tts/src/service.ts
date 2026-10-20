@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -134,12 +135,7 @@ export function createTtsService({
 
     const pending = current.next
     current.next = undefined
-    let file: string | undefined
-    try {
-      file = await pending
-    } catch {
-      return
-    }
+    const file = await pending
     if (current.token !== generation || file === undefined) return
 
     try {
@@ -163,7 +159,7 @@ export function createTtsService({
     const current: GoogleSession = {
       token,
       fragments,
-      dir: join(tempDir, `session-${process.pid}-${token}`),
+      dir: join(tempDir, `session-${process.pid}-${token}-${randomUUID()}`),
       index: 0,
     }
     session = current
