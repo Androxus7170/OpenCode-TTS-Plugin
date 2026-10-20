@@ -3,7 +3,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import { createSignal } from "solid-js"
 import { PowerShellPlayer } from "./src/player.ts"
 import { DEFAULT_RATE, MAX_RATE, MIN_RATE } from "./src/rate.ts"
-import { createTtsService, type TtsNotice } from "./src/service.ts"
+import { createTtsService, type TtsEngine, type TtsNotice, type TtsState } from "./src/service.ts"
 
 function validRate(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= MIN_RATE && value <= MAX_RATE
@@ -14,6 +14,14 @@ function validRate(value: unknown): number | undefined {
 function validVoice(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined
 }
+
+function validLanguage(value: unknown): string | undefined {
+  return typeof value === "string" && /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(value.trim())
+    ? value.trim()
+    : undefined
+}
+
+const icon = (state: TtsState) => (state === "playing" ? "⏸" : state === "starting" ? "…" : "▶")
 
 export default Plugin.define({
   id: "opencode-plugin-tts.tui",
@@ -39,7 +47,28 @@ export default Plugin.define({
     }
 
     const player = new PowerShellPlayer({ voice })
-    const service = createTtsService({ player, notify, rate })
+
+    let engine: TtsEngine = "sapi"
+    if (context.options.engine !== undefined) {
+      if (context.options.engine === "sapi" || context.options.engine === "google") {
+        engine = context.options.engine
+      } else {
+        notify({ variant: "warning", message: 'engine inválido; se usa "sapi".' })
+      }
+    }
+
+    const systemLanguage = Intl.DateTimeFormat().resolvedOptions().locale.split("-")[0] || "en"
+    let language = systemLanguage
+    if (context.options.language !== undefined && context.options.language !== "") {
+      const parsed = validLanguage(context.options.language)
+      if (parsed === undefined) {
+        notify({ variant: "warning", message: `language inválido; se usa ${systemLanguage}.` })
+      } else {
+        language = parsed
+      }
+    }
+
+    const service = createTtsService({ player, notify, rate, engine, language })
 
     const onTurnEnd = (event: { readonly data: { readonly sessionID: string } }) => {
       const sessionID = event.data.sessionID
@@ -92,7 +121,7 @@ export default Plugin.define({
             fg={context.theme.text.base}
             onMouseUp={() => (state() === "playing" ? void service.pause() : void service.play())}
           >
-            {state() === "playing" || state() === "starting" ? "⏸" : "▶"}
+            {icon(state())}
           </text>
           <text
             fg={state() === "idle" ? context.theme.text.muted : context.theme.text.base}
@@ -109,6 +138,7 @@ export default Plugin.define({
       offState()
       stopSucceeded()
       stopFailed()
+      service.dispose()
       player.dispose()
     }
   },

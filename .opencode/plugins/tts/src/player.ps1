@@ -14,7 +14,10 @@ function Emit($payload) {
 
 Add-Type -AssemblyName System.Speech
 $synth = [System.Speech.Synthesis.SpeechSynthesizer]::new()
+Add-Type -AssemblyName PresentationCore
+$media = [System.Windows.Media.MediaPlayer]::new()
 $currentId = $null
+$mediaId = $null
 
 $stream = [Console]::OpenStandardInput()
 $reader = [IO.StreamReader]::new($stream, $utf8, $false, 4096, $false)
@@ -42,6 +45,12 @@ while ($true) {
                         $text = [string]$order.text
                         if ([string]::IsNullOrWhiteSpace($text)) { throw 'El texto está vacío.' }
 
+                        if ($null -ne $mediaId) {
+                            $media.Stop()
+                            $media.Close()
+                            $mediaId = $null
+                        }
+
                         if ($null -ne $order.voice -and [string]$order.voice -ne '') {
                             $pattern = [string]$order.voice
                             $voice = $synth.GetInstalledVoices() |
@@ -60,15 +69,50 @@ while ($true) {
                         $currentId = $id
                         Emit ([ordered]@{ type = 'started'; id = $id })
                     }
+                    'play' {
+                        $file = [string]$order.file
+                        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "No se encontró el archivo '$file'." }
+                        $speed = [double]$order.speed
+                        if ($speed -le 0) { throw 'La velocidad debe ser mayor que cero.' }
+                        if ($speed -gt 4) { $speed = 4 }
+
+                        $synth.SpeakAsyncCancelAll()
+                        $currentId = $null
+                        if ($null -ne $mediaId) {
+                            $media.Stop()
+                            $media.Close()
+                            $mediaId = $null
+                        }
+
+                        $media.Open([Uri]::new($file))
+                        $media.Play()
+                        # WPF starts from a false position if SpeedRatio is set before playback advances.
+                        $watch = [Diagnostics.Stopwatch]::StartNew()
+                        while ($media.Position.TotalMilliseconds -le 0 -and $watch.ElapsedMilliseconds -lt 250) {
+                            Start-Sleep -Milliseconds 10
+                        }
+                        Start-Sleep -Milliseconds 50
+                        # SpeedRatio changes speed, not pitch: at 1.5x Google raises the tone (known limit).
+                        $media.SpeedRatio = $speed
+                        $mediaId = $id
+                        Emit ([ordered]@{ type = 'started'; id = $id })
+                    }
                     'pause' {
                         if ($synth.State -eq [System.Speech.Synthesis.SynthesizerState]::Speaking) { $synth.Pause() }
+                        if ($null -ne $mediaId) { $media.Pause() }
                     }
                     'resume' {
                         if ($synth.State -eq [System.Speech.Synthesis.SynthesizerState]::Paused) { $synth.Resume() }
+                        if ($null -ne $mediaId) { $media.Play() }
                     }
                     'stop' {
                         $synth.SpeakAsyncCancelAll()
                         $currentId = $null
+                        if ($null -ne $mediaId) {
+                            $media.Stop()
+                            $media.Close()
+                            $mediaId = $null
+                        }
                     }
                     default { throw "Orden desconocida: $($order.type)" }
                 }
@@ -85,9 +129,21 @@ while ($true) {
         $currentId = $null
     }
 
+    if ($null -ne $mediaId) {
+        $duration = $media.NaturalDuration
+        if ($duration.HasTimeSpan -and ($duration.TimeSpan - $media.Position).TotalMilliseconds -le 50) {
+            $endedId = $mediaId
+            $media.Stop()
+            $media.Close()
+            $mediaId = $null
+            Emit ([ordered]@{ type = 'ended'; id = $endedId })
+        }
+    }
+
     Start-Sleep -Milliseconds 50
 }
 
 try { $synth.SpeakAsyncCancelAll() } catch {}
 $synth.Dispose()
+$media.Close()
 $reader.Dispose()
