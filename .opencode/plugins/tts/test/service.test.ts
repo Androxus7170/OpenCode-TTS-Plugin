@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { Player, PlayerOrder } from "../src/player.ts"
-import { createTtsService } from "../src/service.ts"
+import { createTtsService, type TtsState } from "../src/service.ts"
 import type { Message, Part } from "../src/report.ts"
 
 const user = (text: string): Message => ({ type: "user", text })
@@ -340,6 +340,34 @@ describe("play, pause and stop", () => {
     service.update([user("lee"), assistant(text("Hola."))])
     expect(player.orders).toEqual([])
     expect(service.state()).toBe("idle")
+  })
+})
+
+describe("state subscription", () => {
+  test("a subscriber is notified on every state change", async () => {
+    const { service } = setup()
+    service.update([user("lee"), assistant(text("Hola."))])
+    const states: TtsState[] = []
+    service.subscribe((state) => states.push(state))
+
+    await service.play()
+    service.pause()
+    service.stop()
+
+    expect(states).toEqual(["starting", "playing", "paused", "idle"])
+  })
+
+  test("unsubscribing stops the notifications", async () => {
+    const { service } = setup()
+    service.update([user("lee"), assistant(text("Hola."))])
+    const states: TtsState[] = []
+    const off = service.subscribe((state) => states.push(state))
+
+    await service.play()
+    off()
+    service.pause()
+
+    expect(states).toEqual(["starting", "playing"])
   })
 })
 
