@@ -1,4 +1,7 @@
-import { describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import type { Player, PlayerOrder } from "../src/player.ts"
 import { createTtsService } from "../src/service.ts"
 import type { Message, Part } from "../src/report.ts"
@@ -12,12 +15,18 @@ const tool = (): Part => ({ type: "tool" })
 class FakePlayer implements Player {
   readonly orders: PlayerOrder[] = []
   nextPlay: Promise<void> = Promise.resolve()
+  nextFilePlay: Promise<void> = Promise.resolve()
   #ended: (() => void) | undefined
   #error: ((message: string) => void) | undefined
 
   play(text: string, rate: number) {
     this.orders.push({ type: "play", text, rate })
     return this.nextPlay
+  }
+
+  playFile(file: string, speed: number) {
+    this.orders.push({ type: "play-file", file, speed })
+    return this.nextFilePlay
   }
 
   pause() {
@@ -360,3 +369,179 @@ describe("rate", () => {
   }
 })
 
+
+const first = `${"a".repeat(150)}.`
+const second = `${"b".repeat(150)}.`
+const third = `${"c".repeat(150)}.`
+const report = `${first} ${second} ${third}`
+
+const tempDirs: string[] = []
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+const encode = (value: string) => new TextEncoder().encode(value)
+
+function filesIn(dir: string): string[] {
+  try {
+    return readdirSync(dir, { recursive: true })
+      .map(String)
+      .filter((name) => name.endsWith(".mp3"))
+  } catch {
+    return []
+  }
+}
+
+function fileOrders(player: FakePlayer) {
+  return player.orders.filter(
+    (order): order is Extract<PlayerOrder, { type: "play-file" }> => order.type === "play-file",
+  )
+}
+
+function googleSetup(options: { rate?: number; synthesize?: (text: string) => Promise<Uint8Array> } = {}) {
+  const player = new FakePlayer()
+  const notices: string[] = []
+  const requests: string[] = []
+  const dir = mkdtempSync(join(tmpdir(), "opencode-tts-test-"))
+  tempDirs.push(dir)
+  const service = createTtsService({
+    player,
+    notify: (notice) => notices.push(notice.message),
+    rate: options.rate,
+    engine: "google",
+    language: "es",
+    tempDir: dir,
+    synthesize: async (value) => {
+      requests.push(value)
+      return options.synthesize ? options.synthesize(value) : encode(value)
+    },
+  })
+  return { service, player, notices, requests, dir }
+}
+
+describe("google engine", () => {
+  test("plays every fragment in order and prefetches the next", async () => {
+    const { service, player, requests, dir } = googleSetup()
+    service.update([user("lee"), assistant(text(report))])
+
+    expect(await service.play()).toBe(true)
+    expect(service.state()).toBe("playing")
+    await settle()
+
+    expect(requests).toEqual([first, second])
+    expect(fileOrders(player)).toHaveLength(1)
+    expect(fileOrders(player)[0].speed).toBe(1.5)
+    expect(readFileSync(fileOrders(player)[0].file, "utf8")).toBe(first)
+    expect(filesIn(dir)).toHaveLength(2)
+
+    player.ended()
+    await settle()
+    expect(fileOrders(player)).toHaveLength(2)
+    expect(readFileSync(fileOrders(player)[1].file, "utf8")).toBe(second)
+    expect(requests).toEqual([first, second, third])
+
+    player.ended()
+    await settle()
+    expect(fileOrders(player)).toHaveLength(3)
+    expect(readFileSync(fileOrders(player)[2].file, "utf8")).toBe(third)
+
+    player.ended()
+    await settle()
+    expect(service.state()).toBe("idle")
+    expect(filesIn(dir)).toEqual([])
+
+    expect(requests).toEqual([first, second, third])
+    for (const chunk of requests) expect(chunk.length).toBeLessThanOrEqual(180)
+    expect(requests.join(" ")).toBe(report)
+  })
+
+  test("applies the shared rate as playback speed", async () => {
+    const { service, player } = googleSetup({ rate: 0.75 })
+    service.update([user("lee"), assistant(text(first))])
+    expect(await service.play()).toBe(true)
+    expect(fileOrders(player)[0].speed).toBe(0.75)
+  })
+
+  test("pause and resume keep the fragment and then continue", async () => {
+    const { service, player, requests } = googleSetup()
+    service.update([user("lee"), assistant(text(`${first} ${second}`))])
+    await service.play()
+    await settle()
+
+    expect(service.pause()).toBe(true)
+    expect(player.orders.at(-1)).toEqual({ type: "pause" })
+    expect(await service.play()).toBe(true)
+    expect(player.orders.at(-1)).toEqual({ type: "resume" })
+    expect(requests).toEqual([first, second])
+    expect(fileOrders(player)).toHaveLength(1)
+
+    player.ended()
+    await settle()
+    expect(fileOrders(player)).toHaveLength(2)
+  })
+
+  test("stop between fragments stops playback and removes the temporaries", async () => {
+    const { service, player, dir } = googleSetup()
+    service.update([user("lee"), assistant(text(report))])
+    await service.play()
+    await settle()
+    expect(filesIn(dir).length).toBeGreaterThan(0)
+
+    expect(service.stop()).toBe(true)
+    expect(service.state()).toBe("idle")
+    expect(player.orders.at(-1)).toEqual({ type: "stop" })
+    expect(filesIn(dir)).toEqual([])
+
+    player.ended()
+    await settle()
+    expect(fileOrders(player)).toHaveLength(1)
+  })
+
+  test("a failed prefetch stops, warns and does not fall back to offline", async () => {
+    const { service, player, notices, dir } = googleSetup({
+      synthesize: async (value) => {
+        if (value === second) throw new Error("Google TTS falló con HTTP 429.")
+        return encode(value)
+      },
+    })
+    service.update([user("lee"), assistant(text(report))])
+
+    expect(await service.play()).toBe(true)
+    await settle()
+
+    expect(service.state()).toBe("idle")
+    expect(notices).toEqual(["Google TTS falló con HTTP 429."])
+    expect(filesIn(dir)).toEqual([])
+    expect(player.orders.some((order) => order.type === "stop")).toBe(true)
+    expect(player.orders.every((order) => order.type !== "play")).toBe(true)
+
+    player.ended()
+    await settle()
+    expect(fileOrders(player)).toHaveLength(1)
+  })
+
+  test("a fragment that cannot start warns and returns to idle", async () => {
+    const { service, player, notices, dir } = googleSetup()
+    player.nextFilePlay = Promise.reject(new Error("no se pudo abrir el MP3"))
+    service.update([user("lee"), assistant(text(first))])
+
+    expect(await service.play()).toBe(false)
+    expect(service.state()).toBe("idle")
+    expect(notices).toEqual(["no se pudo abrir el MP3"])
+    expect(filesIn(dir)).toEqual([])
+  })
+
+  test("dispose removes the temporary files", async () => {
+    const { service, dir } = googleSetup()
+    service.update([user("lee"), assistant(text(report))])
+    await service.play()
+    await settle()
+    expect(filesIn(dir).length).toBeGreaterThan(0)
+
+    service.dispose()
+    expect(service.state()).toBe("idle")
+    expect(filesIn(dir)).toEqual([])
+  })
+})
