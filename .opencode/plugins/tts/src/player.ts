@@ -1,31 +1,168 @@
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
+import { createInterface } from "node:readline"
+import { fileURLToPath } from "node:url"
+
 export type PlayerOrder =
-  | { readonly type: "play"; readonly text: string }
+  | { readonly type: "play"; readonly text: string; readonly rate: number }
   | { readonly type: "pause" }
   | { readonly type: "resume" }
   | { readonly type: "stop" }
 
 export interface Player {
-  play(text: string): void
+  /** Speaks the text and resolves once the engine accepted the order. */
+  play(text: string, rate: number): Promise<void>
   pause(): void
   resume(): void
   stop(): void
+  onEnded(listener: () => void): void
+  onError(listener: (message: string) => void): void
 }
 
-/** Placeholder player for the text-only stage: it hands the text to the UI instead of speaking. */
-export class PreviewPlayer implements Player {
-  readonly #show: (text: string) => void
+const DEFAULT_SCRIPT = fileURLToPath(new URL("./player.ps1", import.meta.url))
 
-  constructor(show: (text: string) => void) {
-    this.#show = show
+type PlayerEvent = {
+  readonly type?: string
+  readonly id?: number
+  readonly message?: string
+}
+
+type PendingSpeak = {
+  readonly resolve: () => void
+  readonly reject: (error: Error) => void
+}
+
+export type PowerShellPlayerOptions = {
+  readonly scriptPath?: string
+  readonly voice?: string
+}
+
+/** Owns the persistent PowerShell process and its JSON line protocol. */
+export class PowerShellPlayer implements Player {
+  readonly #scriptPath: string
+  readonly #voice: string | undefined
+  #process: ChildProcessWithoutNullStreams | undefined
+  #nextId = 1
+  #pending = new Map<number, PendingSpeak>()
+  #speakingId: number | undefined
+  #onEnded: (() => void) | undefined
+  #onError: ((message: string) => void) | undefined
+
+  constructor(options: PowerShellPlayerOptions = {}) {
+    this.#scriptPath = options.scriptPath ?? DEFAULT_SCRIPT
+    this.#voice = options.voice
   }
 
-  play(text: string) {
-    this.#show(text)
+  async play(text: string, rate: number): Promise<void> {
+    const child = this.#process ?? this.#spawn()
+    if (!child.stdin.writable) throw new Error("El proceso de voz no acepta órdenes.")
+
+    const id = this.#nextId++
+    const started = new Promise<void>((resolve, reject) => this.#pending.set(id, { resolve, reject }))
+    try {
+      child.stdin.write(`${JSON.stringify({ id, type: "speak", text, rate, voice: this.#voice })}\n`)
+    } catch (error) {
+      this.#pending.delete(id)
+      throw error
+    }
+    await started
   }
 
-  pause() {}
+  pause() {
+    this.#send({ type: "pause" })
+  }
 
-  resume() {}
+  resume() {
+    this.#send({ type: "resume" })
+  }
 
-  stop() {}
+  stop() {
+    this.#send({ type: "stop" })
+  }
+
+  onEnded(listener: () => void) {
+    this.#onEnded = listener
+  }
+
+  onError(listener: (message: string) => void) {
+    this.#onError = listener
+  }
+
+  dispose() {
+    const child = this.#process
+    this.#process = undefined
+    for (const pending of this.#pending.values()) pending.reject(new Error("El reproductor se cerró."))
+    this.#pending.clear()
+    if (!child) return
+    try {
+      child.stdin.write(`${JSON.stringify({ type: "stop" })}\n`)
+      child.stdin.end()
+    } catch {}
+    child.kill()
+  }
+
+  #spawn(): ChildProcessWithoutNullStreams {
+    const binary = Bun.which("pwsh") ?? Bun.which("powershell.exe")
+    if (!binary) throw new Error("No se encontró PowerShell (pwsh ni powershell.exe).")
+    const child = spawn(
+      binary,
+      ["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File", this.#scriptPath],
+      { stdio: ["pipe", "pipe", "pipe"], windowsHide: true },
+    )
+    this.#process = child
+    child.stderr.resume()
+    createInterface({ input: child.stdout }).on("line", (line) => this.#receive(line))
+    child.once("exit", () => this.#exited(child))
+    return child
+  }
+
+  #send(order: object) {
+    const child = this.#process
+    if (!child || !child.stdin.writable) return
+    child.stdin.write(`${JSON.stringify(order)}\n`)
+  }
+
+  #receive(line: string) {
+    let event: PlayerEvent
+    try {
+      event = JSON.parse(line) as PlayerEvent
+    } catch {
+      return
+    }
+
+    if (event.type === "started" && typeof event.id === "number") {
+      this.#speakingId = event.id
+      this.#pending.get(event.id)?.resolve()
+      this.#pending.delete(event.id)
+      return
+    }
+
+    if (event.type === "ended") {
+      if (event.id === this.#speakingId) this.#speakingId = undefined
+      this.#onEnded?.()
+      return
+    }
+
+    if (event.type === "error") {
+      const message = event.message ?? "Error del reproductor de voz."
+      const pending = typeof event.id === "number" ? this.#pending.get(event.id) : undefined
+      if (pending) {
+        pending.reject(new Error(message))
+        this.#pending.delete(event.id as number)
+      } else {
+        this.#onError?.(message)
+      }
+    }
+  }
+
+  #exited(child: ChildProcessWithoutNullStreams) {
+    if (this.#process !== child) return
+    this.#process = undefined
+    const pending = [...this.#pending.values()]
+    this.#pending.clear()
+    for (const speak of pending) speak.reject(new Error("El proceso de voz se cerró inesperadamente."))
+    if (pending.length === 0 && this.#speakingId !== undefined) {
+      this.#onError?.("El proceso de voz se cerró inesperadamente.")
+    }
+    this.#speakingId = undefined
+  }
 }

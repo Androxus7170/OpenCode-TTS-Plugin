@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { PreviewPlayer, type Player, type PlayerOrder } from "../src/player.ts"
+import type { Player, PlayerOrder } from "../src/player.ts"
 import { createTtsService } from "../src/service.ts"
 import type { Message, Part } from "../src/report.ts"
 
@@ -11,9 +11,13 @@ const tool = (): Part => ({ type: "tool" })
 
 class FakePlayer implements Player {
   readonly orders: PlayerOrder[] = []
+  nextPlay: Promise<void> = Promise.resolve()
+  #ended: (() => void) | undefined
+  #error: ((message: string) => void) | undefined
 
-  play(text: string) {
-    this.orders.push({ type: "play", text })
+  play(text: string, rate: number) {
+    this.orders.push({ type: "play", text, rate })
+    return this.nextPlay
   }
 
   pause() {
@@ -27,14 +31,31 @@ class FakePlayer implements Player {
   stop() {
     this.orders.push({ type: "stop" })
   }
+
+  onEnded(listener: () => void) {
+    this.#ended = listener
+  }
+
+  onError(listener: (message: string) => void) {
+    this.#error = listener
+  }
+
+  ended() {
+    this.#ended?.()
+  }
+
+  fail(message: string) {
+    this.#error?.(message)
+  }
 }
 
-function setup() {
+function setup(options: { rate?: number } = {}) {
   const player = new FakePlayer()
   const notices: string[] = []
   const service = createTtsService({
     player,
     notify: (notice) => notices.push(notice.message),
+    rate: options.rate,
   })
   return { service, player, notices }
 }
@@ -160,18 +181,18 @@ describe("markdown flattening", () => {
   ]
 
   for (const { name, markdown, expected } of cases) {
-    test(name, () => {
+    test(name, async () => {
       const { service, player } = setup()
       service.update([user("lee"), assistant(text(markdown))])
-      expect(service.play()).toBe(true)
-      expect(player.orders).toEqual([{ type: "play", text: expected }])
+      expect(await service.play()).toBe(true)
+      expect(player.orders).toEqual([{ type: "play", text: expected, rate: 4 }])
     })
   }
 
-  test("a report made only of code is empty and warns", () => {
+  test("a report made only of code is empty and warns", async () => {
     const { service, player, notices } = setup()
     service.update([user("lee"), assistant(text("```ts\nconst x = 1\n```"))])
-    expect(service.play()).toBe(false)
+    expect(await service.play()).toBe(false)
     expect(player.orders).toEqual([])
     expect(notices).toHaveLength(1)
     expect(notices[0]).toContain("texto")
@@ -179,42 +200,113 @@ describe("markdown flattening", () => {
 })
 
 describe("play, pause and stop", () => {
-  test("play speaks the selected report", () => {
+  test("play speaks the selected report", async () => {
     const { service, player } = setup()
     service.update([user("lee"), assistant(text("Hola."))])
-    expect(service.play()).toBe(true)
-    expect(player.orders).toEqual([{ type: "play", text: "Hola." }])
+    expect(await service.play()).toBe(true)
+    expect(player.orders).toEqual([{ type: "play", text: "Hola.", rate: 4 }])
     expect(service.state()).toBe("playing")
   })
 
-  test("pause pauses, play resumes and stop resets", () => {
+  test("play is starting until the player accepts the order", async () => {
     const { service, player } = setup()
     service.update([user("lee"), assistant(text("Hola."))])
-    service.play()
+    const gate = Promise.withResolvers<void>()
+    player.nextPlay = gate.promise
+
+    const played = service.play()
+    expect(service.state()).toBe("starting")
+
+    gate.resolve()
+    expect(await played).toBe(true)
+    expect(service.state()).toBe("playing")
+  })
+
+  test("pause pauses, play resumes and stop resets", async () => {
+    const { service, player } = setup()
+    service.update([user("lee"), assistant(text("Hola."))])
+    await service.play()
     expect(service.pause()).toBe(true)
     expect(service.state()).toBe("paused")
-    expect(service.play()).toBe(true)
+    expect(await service.play()).toBe(true)
     expect(service.state()).toBe("playing")
     expect(service.stop()).toBe(true)
     expect(service.state()).toBe("idle")
     expect(player.orders).toEqual([
-      { type: "play", text: "Hola." },
+      { type: "play", text: "Hola.", rate: 4 },
       { type: "pause" },
       { type: "resume" },
       { type: "stop" },
     ])
   })
 
-  test("play after stop starts the report again", () => {
+  test("ended returns to idle and the next play restarts", async () => {
     const { service, player } = setup()
     service.update([user("lee"), assistant(text("Hola."))])
-    service.play()
-    service.stop()
-    expect(service.play()).toBe(true)
+    await service.play()
+
+    player.ended()
+    expect(service.state()).toBe("idle")
+
+    expect(await service.play()).toBe(true)
+    expect(service.state()).toBe("playing")
     expect(player.orders).toEqual([
-      { type: "play", text: "Hola." },
+      { type: "play", text: "Hola.", rate: 4 },
+      { type: "play", text: "Hola.", rate: 4 },
+    ])
+  })
+
+  test("a player failure stops playback and warns", async () => {
+    const { service, player, notices } = setup()
+    service.update([user("lee"), assistant(text("Hola."))])
+    await service.play()
+
+    player.fail("No se encontró la voz configurada.")
+    expect(service.state()).toBe("idle")
+    expect(notices).toEqual(["No se encontró la voz configurada."])
+  })
+
+  test("a play order that cannot start warns and returns to idle", async () => {
+    const { service, player, notices } = setup()
+    service.update([user("lee"), assistant(text("Hola."))])
+    player.nextPlay = Promise.reject(new Error("no se pudo lanzar pwsh"))
+
+    expect(await service.play()).toBe(false)
+    expect(service.state()).toBe("idle")
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toContain("no se pudo lanzar pwsh")
+  })
+
+  test("stop while starting cancels the pending play", async () => {
+    const { service, player } = setup()
+    service.update([user("lee"), assistant(text("Hola."))])
+    const gate = Promise.withResolvers<void>()
+    player.nextPlay = gate.promise
+
+    const played = service.play()
+    expect(service.state()).toBe("starting")
+    expect(service.stop()).toBe(true)
+    expect(service.state()).toBe("idle")
+
+    gate.resolve()
+    expect(await played).toBe(false)
+    expect(service.state()).toBe("idle")
+    expect(player.orders).toEqual([
+      { type: "play", text: "Hola.", rate: 4 },
       { type: "stop" },
-      { type: "play", text: "Hola." },
+    ])
+  })
+
+  test("play after stop starts the report again", async () => {
+    const { service, player } = setup()
+    service.update([user("lee"), assistant(text("Hola."))])
+    await service.play()
+    service.stop()
+    expect(await service.play()).toBe(true)
+    expect(player.orders).toEqual([
+      { type: "play", text: "Hola.", rate: 4 },
+      { type: "stop" },
+      { type: "play", text: "Hola.", rate: 4 },
     ])
   })
 
@@ -226,10 +318,18 @@ describe("play, pause and stop", () => {
     expect(player.orders).toEqual([])
   })
 
-  test("play without a report does nothing and stays silent", () => {
+  test("play while playing does nothing", async () => {
+    const { service, player } = setup()
+    service.update([user("lee"), assistant(text("Hola."))])
+    await service.play()
+    expect(await service.play()).toBe(false)
+    expect(player.orders).toHaveLength(1)
+  })
+
+  test("play without a report does nothing and stays silent", async () => {
     const { service, player, notices } = setup()
     service.update([user("hola")])
-    expect(service.play()).toBe(false)
+    expect(await service.play()).toBe(false)
     expect(player.orders).toEqual([])
     expect(notices).toEqual([])
     expect(service.state()).toBe("idle")
@@ -241,14 +341,22 @@ describe("play, pause and stop", () => {
     expect(player.orders).toEqual([])
     expect(service.state()).toBe("idle")
   })
-
-  test("the preview player hands the prepared text to the UI", () => {
-    const shown: string[] = []
-    const service = createTtsService({
-      player: new PreviewPlayer((text) => shown.push(text)),
-    })
-    service.update([user("lee"), assistant(text("**Hola**."))])
-    service.play()
-    expect(shown).toEqual(["Hola."])
-  })
 })
+
+describe("rate", () => {
+  const cases: Array<{ multiplier: number; engineRate: number }> = [
+    { multiplier: 1, engineRate: 0 },
+    { multiplier: 1.5, engineRate: 4 },
+    { multiplier: 2, engineRate: 6 },
+  ]
+
+  for (const { multiplier, engineRate } of cases) {
+    test(`rate ${multiplier} is applied as engine rate ${engineRate}`, async () => {
+      const { service, player } = setup({ rate: multiplier })
+      service.update([user("lee"), assistant(text("Hola."))])
+      expect(await service.play()).toBe(true)
+      expect(player.orders).toEqual([{ type: "play", text: "Hola.", rate: engineRate }])
+    })
+  }
+})
+
