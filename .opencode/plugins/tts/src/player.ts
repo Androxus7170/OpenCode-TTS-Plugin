@@ -39,6 +39,7 @@ export type PowerShellPlayerOptions = {
   readonly binary?: string
   readonly voice?: string
 }
+
 /** Owns the persistent PowerShell process and its JSON line protocol. */
 export class PowerShellPlayer implements Player {
   readonly #scriptPath: string

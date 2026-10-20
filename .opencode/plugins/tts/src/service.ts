@@ -192,7 +192,6 @@ export function createTtsService({
     return true
   }
 
-
   return {
     update(messages: readonly Message[]) {
       report = selectReport(messages)
