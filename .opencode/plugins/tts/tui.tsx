@@ -57,6 +57,7 @@ export default Plugin.define({
       }
     }
 
+    // Google only accepts the primary subtag: es works, es-ES and pt-BR return no audio.
     const systemLanguage = Intl.DateTimeFormat().resolvedOptions().locale.split("-")[0] || "en"
     let language = systemLanguage
     if (context.options.language !== undefined && context.options.language !== "") {
@@ -77,6 +78,7 @@ export default Plugin.define({
         .sync(sessionID)
         .catch(() => {})
         .then(() => service.update(context.data.session.message.list(sessionID)))
+        .catch(() => {})
     }
     const stopSucceeded = context.data.on("session.execution.succeeded", onTurnEnd)
     const stopFailed = context.data.on("session.execution.failed", onTurnEnd)

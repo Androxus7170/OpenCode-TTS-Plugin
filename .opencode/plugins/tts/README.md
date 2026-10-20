@@ -63,7 +63,7 @@ Las opciones van en la entrada del plugin dentro de `plugins`:
 | `engine` | `sapi` \| `google` | `sapi` | Motor de voz. |
 | `rate` | `0.75`–`2.0` | `1.5` | Multiplicador de velocidad para ambos motores. |
 | `voice` | subcadena | vacío | Voz SAPI a usar, sin distinguir mayúsculas. Vacío usa la voz del sistema. |
-| `language` | código, p. ej. `es` o `en-US` | locale del sistema | Idioma del motor Google. |
+| `language` | subtag primario, p. ej. `es` | idioma del sistema (subtag primario; Google rechaza `es-ES`) | Idioma del motor Google. |
 
 Un valor inválido cae a su defecto con un aviso y no impide arrancar el TUI.
 
