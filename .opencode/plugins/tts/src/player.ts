@@ -28,6 +28,7 @@ export interface Player {
 }
 
 const DEFAULT_SCRIPT = fileURLToPath(new URL("./player.ps1", import.meta.url))
+const DEFAULT_START_TIMEOUT_MS = 10_000
 
 type PlayerEvent = {
   readonly type?: string
@@ -38,17 +39,22 @@ type PlayerEvent = {
 type PendingStart = {
   readonly resolve: () => void
   readonly reject: (error: Error) => void
+  readonly timer: ReturnType<typeof setTimeout>
 }
 
 export type PowerShellPlayerOptions = {
   readonly binary?: string
   readonly voice?: string
+  readonly scriptPath?: string
+  readonly startTimeoutMs?: number
 }
 
 /** Owns the persistent PowerShell process and its JSON line protocol. */
 export class PowerShellPlayer implements Player {
   readonly #binary: string | undefined
   readonly #voice: string | undefined
+  readonly #scriptPath: string | undefined
+  readonly #startTimeoutMs: number
   #process: ChildProcessWithoutNullStreams | undefined
 
   #nextId = 1
@@ -60,6 +66,8 @@ export class PowerShellPlayer implements Player {
   constructor(options: PowerShellPlayerOptions = {}) {
     this.#binary = options.binary
     this.#voice = options.voice
+    this.#scriptPath = options.scriptPath
+    this.#startTimeoutMs = options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS
   }
 
   get pid(): number | undefined {
@@ -79,10 +87,16 @@ export class PowerShellPlayer implements Player {
     if (!child.stdin.writable) throw new Error("El proceso de voz no acepta órdenes.")
 
     const id = this.#nextId++
-    const started = new Promise<void>((resolve, reject) => this.#pending.set(id, { resolve, reject }))
+    const { promise: started, resolve, reject } = Promise.withResolvers<void>()
+    const timer = setTimeout(() => {
+      this.#shutdown(child, "El proceso de voz no respondió.")
+      child.kill()
+    }, this.#startTimeoutMs)
+    this.#pending.set(id, { resolve, reject, timer })
     try {
       child.stdin.write(`${JSON.stringify({ id, ...order })}\n`)
     } catch (error) {
+      clearTimeout(timer)
       this.#pending.delete(id)
       throw error
     }
@@ -99,6 +113,7 @@ export class PowerShellPlayer implements Player {
 
   stop() {
     this.#send({ type: "stop" })
+    this.#playingId = undefined
   }
 
   onEnded(listener: () => void) {
@@ -112,7 +127,10 @@ export class PowerShellPlayer implements Player {
   dispose() {
     const child = this.#process
     this.#process = undefined
-    for (const pending of this.#pending.values()) pending.reject(new Error("El reproductor se cerró."))
+    for (const pending of this.#pending.values()) {
+      clearTimeout(pending.timer)
+      pending.reject(new Error("El reproductor se cerró."))
+    }
     this.#pending.clear()
     if (!child) return
     try {
@@ -127,7 +145,7 @@ export class PowerShellPlayer implements Player {
     if (!binary) throw new Error("No se encontró PowerShell (pwsh ni powershell.exe).")
     const child = spawn(
       binary,
-      ["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File", DEFAULT_SCRIPT],
+      ["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File", this.#scriptPath ?? DEFAULT_SCRIPT],
       { stdio: ["pipe", "pipe", "pipe"], windowsHide: true },
     )
     this.#process = child
@@ -155,13 +173,18 @@ export class PowerShellPlayer implements Player {
 
     if (event.type === "started" && typeof event.id === "number") {
       this.#playingId = event.id
-      this.#pending.get(event.id)?.resolve()
-      this.#pending.delete(event.id)
+      const pending = this.#pending.get(event.id)
+      if (pending) {
+        clearTimeout(pending.timer)
+        pending.resolve()
+        this.#pending.delete(event.id)
+      }
       return
     }
 
     if (event.type === "ended") {
-      if (event.id === this.#playingId) this.#playingId = undefined
+      if (this.#playingId === undefined || event.id !== this.#playingId) return
+      this.#playingId = undefined
       this.#onEnded?.()
       return
     }
@@ -170,6 +193,7 @@ export class PowerShellPlayer implements Player {
       const message = event.message ?? "Error del reproductor de voz."
       const pending = typeof event.id === "number" ? this.#pending.get(event.id) : undefined
       if (pending) {
+        clearTimeout(pending.timer)
         pending.reject(new Error(message))
         this.#pending.delete(event.id as number)
       } else {
@@ -183,7 +207,10 @@ export class PowerShellPlayer implements Player {
     this.#process = undefined
     const pending = [...this.#pending.values()]
     this.#pending.clear()
-    for (const speak of pending) speak.reject(new Error(message))
+    for (const speak of pending) {
+      clearTimeout(speak.timer)
+      speak.reject(new Error(message))
+    }
     // With a pending order its rejection already warns; otherwise warn once for the lost playback.
     if (pending.length === 0 && this.#playingId !== undefined) this.#onError?.(message)
     this.#playingId = undefined

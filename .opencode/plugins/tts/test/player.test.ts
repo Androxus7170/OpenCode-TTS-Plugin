@@ -67,6 +67,33 @@ describe.skipIf(!windows || !binary)("PowerShellPlayer", () => {
   )
 
   test(
+    "a worker that never acknowledges the start times out",
+    async () => {
+      const player = new PowerShellPlayer({
+        scriptPath: join(import.meta.dir, "fixtures", "never-ack.ps1"),
+        startTimeoutMs: 100,
+      })
+
+      try {
+        const playing = player.play("hola", 0)
+        const pid = player.pid
+        expect(pid).toBeGreaterThan(0)
+
+        const error = await playing.then(
+          () => undefined,
+          (reason: Error) => reason,
+        )
+        expect(error?.message).toContain("no respondió")
+        expect(player.pid).toBeUndefined()
+        await waitFor(() => !alive(pid!))
+      } finally {
+        player.dispose()
+      }
+    },
+    { timeout: 20_000 },
+  )
+
+  test(
     "a killed worker warns once and the next play respawns it",
     async () => {
       const file = tempWav()
