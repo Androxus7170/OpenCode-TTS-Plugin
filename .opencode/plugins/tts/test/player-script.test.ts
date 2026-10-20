@@ -84,7 +84,7 @@ describe.skipIf(!windows || !binary)("player.ps1", () => {
       writeFileSync(file, silentWav(2))
       const worker = startWorker()
       try {
-        await worker.send({ id: 1, type: "play", file, speed: 1.5 })
+        await worker.send({ id: 1, type: "play", file, rate: 1.5 })
         expect((await worker.next((event) => event.type === "started" && event.id === 1)).id).toBe(1)
 
         await worker.send({ type: "pause" })
@@ -94,7 +94,7 @@ describe.skipIf(!windows || !binary)("player.ps1", () => {
         await worker.send({ type: "resume" })
         expect((await worker.next((event) => event.type === "ended" && event.id === 1)).id).toBe(1)
 
-        await worker.send({ id: 2, type: "play", file, speed: 1 })
+        await worker.send({ id: 2, type: "play", file, rate: 1 })
         await worker.next((event) => event.type === "started" && event.id === 2)
         await worker.send({ type: "stop" })
         await Bun.sleep(500)

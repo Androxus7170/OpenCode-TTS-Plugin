@@ -24,8 +24,8 @@ class FakePlayer implements Player {
     return this.nextPlay
   }
 
-  playFile(file: string, speed: number) {
-    this.orders.push({ type: "play-file", file, speed })
+  playFile(file: string, rate: number) {
+    this.orders.push({ type: "play-file", file, rate })
     return this.nextFilePlay
   }
 
@@ -494,7 +494,7 @@ describe("google engine", () => {
 
     expect(requests).toEqual([first, second])
     expect(fileOrders(player)).toHaveLength(1)
-    expect(fileOrders(player)[0].speed).toBe(1.5)
+    expect(fileOrders(player)[0].rate).toBe(1.5)
     expect(readFileSync(fileOrders(player)[0].file, "utf8")).toBe(first)
     expect(filesIn(dir)).toHaveLength(2)
 
@@ -523,7 +523,7 @@ describe("google engine", () => {
     const { service, player } = googleSetup({ rate: 0.75 })
     service.update([user("lee"), assistant(text(first))])
     expect(await service.play()).toBe(true)
-    expect(fileOrders(player)[0].speed).toBe(0.75)
+    expect(fileOrders(player)[0].rate).toBe(0.75)
   })
 
   test("pause and resume keep the fragment and then continue", async () => {
