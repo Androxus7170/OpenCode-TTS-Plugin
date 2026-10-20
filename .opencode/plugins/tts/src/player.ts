@@ -4,16 +4,22 @@ import { fileURLToPath } from "node:url"
 
 export type PlayerOrder =
   | { readonly type: "play"; readonly text: string; readonly rate: number }
-  | { readonly type: "play-file"; readonly file: string; readonly speed: number }
+  | { readonly type: "play-file"; readonly file: string; readonly rate: number }
   | { readonly type: "pause" }
   | { readonly type: "resume" }
   | { readonly type: "stop" }
+
+type WorkerOrder =
+  | { readonly type: "speak"; readonly text: string; readonly rate: number; readonly voice?: string }
+  | { readonly type: "play"; readonly file: string; readonly rate: number }
+
+type WorkerCommand = { readonly type: "pause" | "resume" | "stop" }
 
 export interface Player {
   /** Speaks the text and resolves once the engine accepted the order. */
   play(text: string, rate: number): Promise<void>
   /** Plays an audio file and resolves once the engine accepted the order. */
-  playFile(file: string, speed: number): Promise<void>
+  playFile(file: string, rate: number): Promise<void>
   pause(): void
   resume(): void
   stop(): void
@@ -35,14 +41,12 @@ type PendingStart = {
 }
 
 export type PowerShellPlayerOptions = {
-  readonly scriptPath?: string
   readonly binary?: string
   readonly voice?: string
 }
 
 /** Owns the persistent PowerShell process and its JSON line protocol. */
 export class PowerShellPlayer implements Player {
-  readonly #scriptPath: string
   readonly #binary: string | undefined
   readonly #voice: string | undefined
   #process: ChildProcessWithoutNullStreams | undefined
@@ -54,7 +58,6 @@ export class PowerShellPlayer implements Player {
   #onError: ((message: string) => void) | undefined
 
   constructor(options: PowerShellPlayerOptions = {}) {
-    this.#scriptPath = options.scriptPath ?? DEFAULT_SCRIPT
     this.#binary = options.binary
     this.#voice = options.voice
   }
@@ -67,11 +70,11 @@ export class PowerShellPlayer implements Player {
     return this.#start({ type: "speak", text, rate, voice: this.#voice })
   }
 
-  async playFile(file: string, speed: number): Promise<void> {
-    return this.#start({ type: "play", file, speed })
+  async playFile(file: string, rate: number): Promise<void> {
+    return this.#start({ type: "play", file, rate })
   }
 
-  async #start(order: object): Promise<void> {
+  async #start(order: WorkerOrder): Promise<void> {
     const child = this.#process ?? this.#spawn()
     if (!child.stdin.writable) throw new Error("El proceso de voz no acepta órdenes.")
 
@@ -113,7 +116,7 @@ export class PowerShellPlayer implements Player {
     this.#pending.clear()
     if (!child) return
     try {
-      child.stdin.write(`${JSON.stringify({ type: "stop" })}\n`)
+      child.stdin.write(`${JSON.stringify({ id: this.#nextId++, type: "stop" })}\n`)
       child.stdin.end()
     } catch {}
     child.kill()
@@ -124,7 +127,7 @@ export class PowerShellPlayer implements Player {
     if (!binary) throw new Error("No se encontró PowerShell (pwsh ni powershell.exe).")
     const child = spawn(
       binary,
-      ["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File", this.#scriptPath],
+      ["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File", DEFAULT_SCRIPT],
       { stdio: ["pipe", "pipe", "pipe"], windowsHide: true },
     )
     this.#process = child
@@ -136,10 +139,10 @@ export class PowerShellPlayer implements Player {
     return child
   }
 
-  #send(order: object) {
+  #send(order: WorkerCommand) {
     const child = this.#process
     if (!child || !child.stdin.writable) return
-    child.stdin.write(`${JSON.stringify(order)}\n`)
+    child.stdin.write(`${JSON.stringify({ id: this.#nextId++, ...order })}\n`)
   }
 
   #receive(line: string) {

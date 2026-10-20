@@ -72,9 +72,9 @@ while ($true) {
                     'play' {
                         $file = [string]$order.file
                         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "No se encontró el archivo '$file'." }
-                        $speed = [double]$order.speed
-                        if ($speed -le 0) { throw 'La velocidad debe ser mayor que cero.' }
-                        if ($speed -gt 4) { $speed = 4 }
+                        $rate = [double]$order.rate
+                        if ($rate -le 0) { throw 'La velocidad debe ser mayor que cero.' }
+                        if ($rate -gt 4) { $rate = 4 }
 
                         $synth.SpeakAsyncCancelAll()
                         $currentId = $null
@@ -93,7 +93,7 @@ while ($true) {
                         }
                         Start-Sleep -Milliseconds 50
                         # SpeedRatio changes speed, not pitch: at 1.5x Google raises the tone (known limit).
-                        $media.SpeedRatio = $speed
+                        $media.SpeedRatio = $rate
                         $mediaId = $id
                         Emit ([ordered]@{ type = 'started'; id = $id })
                     }

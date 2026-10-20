@@ -73,6 +73,7 @@ En la barra de estado del prompt:
 
 - `▶` reproduce el informe, o reanuda si está pausado.
 - `⏸` pausa mientras suena.
+- `…` aparece mientras arranca la reproducción; si sigue así a los 2 s, se avisa.
 - `■` detiene y reinicia la lectura desde el principio.
 
 Los mismos controles están disponibles como comandos slash, el respaldo cuando el clic no responde:
