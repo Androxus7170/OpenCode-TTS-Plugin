@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Spike de viabilidad del reproductor y del clic), 02 (Carga del paquete y camino del informe hasta texto).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] `/tts-play` lee el informe completo desde el principio con la voz offline.
 - [ ] `/tts-pause` pausa en 100 ms o menos; `/tts-play` reanuda desde el mismo punto.

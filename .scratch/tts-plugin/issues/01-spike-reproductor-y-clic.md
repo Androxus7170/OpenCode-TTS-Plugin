@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Un script descartable lanza el proceso persistente desde Bun y completa un ida y vuelta JSON con acentos y signos españoles (`á`, `ñ`, `¿`) sin corrupción.
 - [ ] El motor offline sintetiza, pausa, reanuda y para; el fin de locución se detecta por sondeo en 100 ms o menos.

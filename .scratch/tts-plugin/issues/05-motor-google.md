@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (Lectura offline de punta a punta).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Con `engine: "google"`, `/tts-play` lee el informe completo.
 - [ ] Ningún fragmento supera 180 caracteres; las frases y palabras más largas se parten sin perder texto.
