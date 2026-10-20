@@ -177,9 +177,26 @@ export function createTtsService({
   })
   player.onError(fail)
 
+  const halt = () => {
+    generation += 1
+    const current = session
+    session = undefined
+    player.stop()
+    if (current) clean(current)
+    setState("idle")
+  }
+
+  const stop = () => {
+    if (state === "idle") return false
+    halt()
+    return true
+  }
+
+
   return {
     update(messages: readonly Message[]) {
       report = selectReport(messages)
+      if (state === "paused") halt()
     },
     report: () => report,
     state: () => state,
@@ -224,24 +241,10 @@ export function createTtsService({
       setState("paused")
       return true
     },
-    stop() {
-      if (state === "idle") return false
-      generation += 1
-      const current = session
-      session = undefined
-      player.stop()
-      if (current) clean(current)
-      setState("idle")
-      return true
-    },
+    stop,
     dispose() {
       if (state === "idle" && session === undefined) return
-      generation += 1
-      const current = session
-      session = undefined
-      player.stop()
-      if (current) clean(current)
-      setState("idle")
+      halt()
     },
   }
 }
