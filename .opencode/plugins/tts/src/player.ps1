@@ -64,6 +64,7 @@ while ($true) {
                         if ($rate -lt -10) { $rate = -10 } elseif ($rate -gt 10) { $rate = 10 }
                         $synth.Rate = $rate
 
+                        if ($order.mute) { $synth.SetOutputToNull() } else { $synth.SetOutputToDefaultAudioDevice() }
                         $synth.SpeakAsyncCancelAll()
                         $synth.SpeakAsync($text) | Out-Null
                         $currentId = $id
