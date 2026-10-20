@@ -1,7 +1,8 @@
 import type { Player } from "./player.ts"
+import { toSpeechRate, DEFAULT_RATE } from "./rate.ts"
 import { flattenMarkdown, selectReport, type Message } from "./report.ts"
 
-export type TtsState = "idle" | "playing" | "paused"
+export type TtsState = "idle" | "starting" | "playing" | "paused"
 
 export type TtsNotice = {
   readonly variant: "info" | "warning" | "error"
@@ -11,11 +12,26 @@ export type TtsNotice = {
 export type TtsServiceOptions = {
   readonly player: Player
   readonly notify?: (notice: TtsNotice) => void
+  readonly rate?: number
 }
 
-export function createTtsService({ player, notify }: TtsServiceOptions) {
+export function createTtsService({ player, notify, rate = DEFAULT_RATE }: TtsServiceOptions) {
+  const engineRate = toSpeechRate(rate)
   let report: string | undefined
   let state: TtsState = "idle"
+  let generation = 0
+
+  const fail = (message: string) => {
+    generation += 1
+    state = "idle"
+    notify?.({ variant: "error", message })
+  }
+
+  player.onEnded(() => {
+    generation += 1
+    state = "idle"
+  })
+  player.onError(fail)
 
   return {
     update(messages: readonly Message[]) {
@@ -23,8 +39,8 @@ export function createTtsService({ player, notify }: TtsServiceOptions) {
     },
     report: () => report,
     state: () => state,
-    play() {
-      if (state === "playing") return false
+    async play() {
+      if (state === "playing" || state === "starting") return false
       if (state === "paused") {
         player.resume()
         state = "playing"
@@ -36,9 +52,19 @@ export function createTtsService({ player, notify }: TtsServiceOptions) {
         notify?.({ variant: "warning", message: "El informe no tiene texto para leer (solo código)." })
         return false
       }
-      player.play(text)
-      state = "playing"
-      return true
+      const token = (generation += 1)
+      state = "starting"
+      try {
+        await player.play(text, engineRate)
+        if (token !== generation) return false
+        state = "playing"
+        return true
+      } catch (error) {
+        if (token !== generation) return false
+        state = "idle"
+        notify?.({ variant: "error", message: error instanceof Error ? error.message : String(error) })
+        return false
+      }
     },
     pause() {
       if (state !== "playing") return false
@@ -48,6 +74,7 @@ export function createTtsService({ player, notify }: TtsServiceOptions) {
     },
     stop() {
       if (state === "idle") return false
+      generation += 1
       player.stop()
       state = "idle"
       return true

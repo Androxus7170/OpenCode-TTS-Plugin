@@ -1,31 +1,15 @@
 export type PlayerOrder =
-  | { readonly type: "play"; readonly text: string }
+  | { readonly type: "play"; readonly text: string; readonly rate: number }
   | { readonly type: "pause" }
   | { readonly type: "resume" }
   | { readonly type: "stop" }
 
 export interface Player {
-  play(text: string): void
+  /** Speaks the text and resolves once the engine accepted the order. */
+  play(text: string, rate: number): Promise<void>
   pause(): void
   resume(): void
   stop(): void
-}
-
-/** Placeholder player for the text-only stage: it hands the text to the UI instead of speaking. */
-export class PreviewPlayer implements Player {
-  readonly #show: (text: string) => void
-
-  constructor(show: (text: string) => void) {
-    this.#show = show
-  }
-
-  play(text: string) {
-    this.#show(text)
-  }
-
-  pause() {}
-
-  resume() {}
-
-  stop() {}
+  onEnded(listener: () => void): void
+  onError(listener: (message: string) => void): void
 }
