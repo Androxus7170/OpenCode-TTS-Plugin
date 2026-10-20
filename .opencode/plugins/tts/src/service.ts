@@ -54,9 +54,17 @@ export function createTtsService({
 
   const clean = (current: GoogleSession) => rmSync(current.dir, { recursive: true, force: true })
 
+  const listeners = new Set<(state: TtsState) => void>()
+
+  const setState = (next: TtsState) => {
+    if (state === next) return
+    state = next
+    for (const listener of listeners) listener(next)
+  }
+
   const fail = (message: string) => {
     generation += 1
-    state = "idle"
+    setState("idle")
     const current = session
     session = undefined
     if (current) {
@@ -70,7 +78,7 @@ export function createTtsService({
     if (session !== current) return
     session = undefined
     generation += 1
-    state = "idle"
+    setState("idle")
     clean(current)
   }
 
@@ -126,7 +134,7 @@ export function createTtsService({
     if (chunks.length === 0) return false
 
     const token = (generation += 1)
-    state = "starting"
+    setState("starting")
     const current: GoogleSession = {
       token,
       chunks,
@@ -146,7 +154,7 @@ export function createTtsService({
     }
     if (token !== generation) return false
 
-    state = "playing"
+    setState("playing")
     prefetch(current, 1)
     return true
   }
@@ -157,7 +165,7 @@ export function createTtsService({
       return
     }
     generation += 1
-    state = "idle"
+    setState("idle")
   })
   player.onError(fail)
 
@@ -167,11 +175,17 @@ export function createTtsService({
     },
     report: () => report,
     state: () => state,
+    subscribe(listener: (state: TtsState) => void) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
     async play() {
       if (state === "playing" || state === "starting") return false
       if (state === "paused") {
         player.resume()
-        state = "playing"
+        setState("playing")
         return true
       }
       if (report === undefined) return false
@@ -183,15 +197,15 @@ export function createTtsService({
       if (engine === "google") return playGoogle(text)
 
       const token = (generation += 1)
-      state = "starting"
+      setState("starting")
       try {
         await player.play(text, engineRate)
         if (token !== generation) return false
-        state = "playing"
+        setState("playing")
         return true
       } catch (error) {
         if (token !== generation) return false
-        state = "idle"
+        setState("idle")
         notify?.({ variant: "error", message: errorMessage(error) })
         return false
       }
@@ -199,7 +213,7 @@ export function createTtsService({
     pause() {
       if (state !== "playing") return false
       player.pause()
-      state = "paused"
+      setState("paused")
       return true
     },
     stop() {
@@ -209,7 +223,7 @@ export function createTtsService({
       session = undefined
       if (current) clean(current)
       player.stop()
-      state = "idle"
+      setState("idle")
       return true
     },
     dispose() {
@@ -219,7 +233,7 @@ export function createTtsService({
       session = undefined
       if (current) clean(current)
       player.stop()
-      state = "idle"
+      setState("idle")
     },
   }
 }
