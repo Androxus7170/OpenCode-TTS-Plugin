@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { GOOGLE_ENDPOINT, synthesize } from "../src/google.ts"
+import { GOOGLE_ENDPOINT, synthesize, type GoogleFetch } from "../src/google.ts"
 
 type Call = { readonly url: string; readonly init: RequestInit }
 
@@ -79,5 +79,13 @@ describe("synthesize", () => {
     const { fetch, calls } = fakeFetch([() => new Response("", { status: 429 })])
     await expect(synthesize("Hola.", { fetch, language: "es" })).rejects.toThrow("429")
     expect(calls).toHaveLength(2)
+  })
+
+  test("aborts the request after the timeout", async () => {
+    const fetch: GoogleFetch = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal!.addEventListener("abort", () => reject(init.signal!.reason))
+      })
+    await expect(synthesize("Hola.", { fetch, language: "es", timeoutMs: 5 })).rejects.toThrow("Google TTS")
   })
 })

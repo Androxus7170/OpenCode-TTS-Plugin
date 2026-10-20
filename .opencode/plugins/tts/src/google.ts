@@ -39,6 +39,7 @@ export async function synthesize(text: string, options: GoogleSynthesizeOptions 
     }
 
     if (response.ok) return extractAudio(await response.text())
+    // shortcut: the single retry waits no backoff; add a delay if Google starts limiting harder.
     if (attempt === 0 && (response.status === 429 || response.status >= 500)) continue
     throw new Error(`Google TTS falló con HTTP ${response.status}.`)
   }
