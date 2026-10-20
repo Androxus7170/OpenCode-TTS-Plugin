@@ -177,4 +177,3 @@ export class PowerShellPlayer implements Player {
     this.#playingId = undefined
   }
 }
-
