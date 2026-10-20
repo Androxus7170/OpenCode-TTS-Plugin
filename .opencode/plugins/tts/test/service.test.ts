@@ -265,7 +265,7 @@ describe("play, pause and stop", () => {
     ])
   })
 
-  test("a player failure stops playback and warns", async () => {
+  test("a player failure stops playback, warns once and the next play works", async () => {
     const { service, player, notices } = setup()
     service.update([user("lee"), assistant(text("Hola."))])
     await service.play()
@@ -273,6 +273,9 @@ describe("play, pause and stop", () => {
     player.fail("No se encontró la voz configurada.")
     expect(service.state()).toBe("idle")
     expect(notices).toEqual(["No se encontró la voz configurada."])
+
+    expect(await service.play()).toBe(true)
+    expect(service.state()).toBe("playing")
   })
 
   test("a play order that cannot start warns and returns to idle", async () => {
