@@ -40,6 +40,9 @@ describe.skipIf(!windows || !binary)("player.ps1", () => {
         expect(Array.isArray(event.voices)).toBe(true)
         expect(event.voices!.length).toBeGreaterThan(0)
         expect(event.voices![0].length).toBeGreaterThan(0)
+
+        child.stdin.end()
+        expect(await withTimeout(child.exited, 5_000)).toBe(0)
       } finally {
         child.kill()
         await child.exited
