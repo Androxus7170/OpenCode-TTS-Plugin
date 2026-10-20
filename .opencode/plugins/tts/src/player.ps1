@@ -19,6 +19,12 @@ $media = [System.Windows.Media.MediaPlayer]::new()
 $currentId = $null
 $mediaId = $null
 
+function Reset-Speech {
+    $synth.SpeakAsyncCancelAll()
+    # CancelAll leaves a paused synthesizer paused; later SpeakAsync calls stay silent.
+    if ($synth.State -eq [System.Speech.Synthesis.SynthesizerState]::Paused) { $synth.Resume() }
+}
+
 $stream = [Console]::OpenStandardInput()
 $reader = [IO.StreamReader]::new($stream, $utf8, $false, 4096, $false)
 $pending = $reader.ReadLineAsync()
@@ -64,7 +70,8 @@ while ($true) {
                         if ($rate -lt -10) { $rate = -10 } elseif ($rate -gt 10) { $rate = 10 }
                         $synth.Rate = $rate
 
-                        $synth.SpeakAsyncCancelAll()
+                        if ($order.mute) { $synth.SetOutputToNull() } else { $synth.SetOutputToDefaultAudioDevice() }
+                        Reset-Speech
                         $synth.SpeakAsync($text) | Out-Null
                         $currentId = $id
                         Emit ([ordered]@{ type = 'started'; id = $id })
@@ -76,7 +83,7 @@ while ($true) {
                         if ($rate -le 0) { throw 'La velocidad debe ser mayor que cero.' }
                         if ($rate -gt 4) { $rate = 4 }
 
-                        $synth.SpeakAsyncCancelAll()
+                        Reset-Speech
                         $currentId = $null
                         if ($null -ne $mediaId) {
                             $media.Stop()
@@ -92,6 +99,12 @@ while ($true) {
                             Start-Sleep -Milliseconds 10
                         }
                         Start-Sleep -Milliseconds 50
+                        # A corrupt file or a missing codec leaves Position at 0 with no duration.
+                        if ($media.Position.TotalMilliseconds -le 0 -and -not $media.NaturalDuration.HasTimeSpan) {
+                            $media.Close()
+                            $mediaId = $null
+                            throw 'No se pudo reproducir el audio (archivo inválido o códec ausente).'
+                        }
                         # SpeedRatio changes speed, not pitch: at 1.5x Google raises the tone (known limit).
                         $media.SpeedRatio = $rate
                         $mediaId = $id
@@ -106,7 +119,7 @@ while ($true) {
                         if ($null -ne $mediaId) { $media.Play() }
                     }
                     'stop' {
-                        $synth.SpeakAsyncCancelAll()
+                        Reset-Speech
                         $currentId = $null
                         if ($null -ne $mediaId) {
                             $media.Stop()

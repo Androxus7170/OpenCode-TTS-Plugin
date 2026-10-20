@@ -106,4 +106,47 @@ describe.skipIf(!windows || !binary)("player.ps1", () => {
     },
     { timeout: 30_000 },
   )
+
+  test(
+    "recovers after stopping a paused speech",
+    async () => {
+      const worker = startWorker()
+      try {
+        const long = "Esto es una prueba de la lectura en voz alta. ".repeat(40)
+        await worker.send({ id: 1, type: "speak", text: long, rate: 1, mute: true })
+        await worker.next((event) => event.type === "started" && event.id === 1)
+        await Bun.sleep(100)
+        await worker.send({ type: "pause" })
+        await Bun.sleep(100)
+        await worker.send({ type: "stop" })
+
+        await worker.send({ id: 2, type: "speak", text: "Fin de la prueba.", rate: 1, mute: true })
+        await worker.next((event) => event.type === "started" && event.id === 2, 5_000)
+        await worker.next((event) => event.type === "ended" && event.id === 2, 5_000)
+      } finally {
+        await worker.close()
+      }
+    },
+    { timeout: 20_000 },
+  )
+
+  test(
+    "reports an error for an unplayable file and keeps serving",
+    async () => {
+      const file = join(tmpdir(), `opencode-tts-corrupt-${process.pid}-${Date.now()}.mp3`)
+      writeFileSync(file, Buffer.alloc(2048, 0x41))
+      const worker = startWorker()
+      try {
+        await worker.send({ id: 1, type: "play", file, rate: 1 })
+        await worker.next((event) => event.type === "error" && event.id === 1, 5_000)
+
+        await worker.send({ id: 2, type: "voices" })
+        await worker.next((event) => event.type === "voices" && event.id === 2, 5_000)
+      } finally {
+        await worker.close()
+        rmSync(file, { force: true })
+      }
+    },
+    { timeout: 20_000 },
+  )
 })
