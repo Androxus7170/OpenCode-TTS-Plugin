@@ -158,6 +158,11 @@ describe("markdown flattening", () => {
       expected: "Nombre, Edad\nAna, 30",
     },
     {
+      name: "flattens a single-column table",
+      markdown: "| h |\n| --- |\n| v |",
+      expected: "h\nv",
+    },
+    {
       name: "keeps link labels and omits images",
       markdown: "Mira [la guía](https://example.com) y ![diagrama](img.png) esto.",
       expected: "Mira la guía y esto.",

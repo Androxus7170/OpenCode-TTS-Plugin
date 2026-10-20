@@ -4,6 +4,9 @@
   "description": "Lee en voz alta el informe del último turno en la TUI de opencode.",
   "type": "module",
   "license": "MIT",
+  "os": [
+    "win32"
+  ],
   "exports": {
     ".": "./index.ts",
     "./tui": "./tui.tsx"
@@ -16,10 +19,10 @@
     "LICENSE"
   ],
   "peerDependencies": {
-    "@opencode/plugin": ">=2.0.32",
-    "@opentui/core": ">=0.5.8",
-    "@opentui/solid": ">=0.5.8",
-    "solid-js": ">=1.9.0"
+    "@opencode/plugin": ">=2.0.32 <3",
+    "@opentui/core": ">=0.5.8 <1",
+    "@opentui/solid": ">=0.5.8 <1",
+    "solid-js": ">=1.9.0 <2"
   },
   "peerDependenciesMeta": {
     "@opentui/core": {
