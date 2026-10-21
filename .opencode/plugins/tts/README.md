@@ -56,9 +56,10 @@ y decláralo en `opencode.json(c)`:
 
 ## Configuración
 
-Además de `opencode.json`, el plugin lee un archivo global:
+Además de `opencode.json`, el plugin lee un archivo de configuración. Busca primero el del proyecto y, si no existe, el global:
 
-`C:\Users\<usuario>\.config\opencode\opencode-tts.json`
+- Proyecto: `.opencode/opencode-tts.json`
+- Global: `C:\Users\<usuario>\.config\opencode\opencode-tts.json`
 
 ```json
 {
@@ -73,7 +74,7 @@ Crea el archivo si no existe; `voice` solo aplica a SAPI y `language` a Google y
 
 Es JSON estricto (sin comentarios ni comas finales) y se lee solo al arrancar: reinicia la TUI después de editarlo. Las claves desconocidas se ignoran con un aviso.
 
-Precedencia por clave: `opencode.json` (options) > archivo > valores por defecto.
+Precedencia: `opencode.json` (options) > archivo del proyecto > archivo global > valores por defecto. Si existe el archivo del proyecto, se usa ese y no se mezcla con el global.
 
 Las opciones también van en la entrada del plugin dentro de `plugins`:
 

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { DEFAULT_RATE, MAX_RATE, MIN_RATE } from "./rate.ts"
@@ -31,6 +31,16 @@ export function defaultConfigPath(): string {
   return join(homedir(), ".config", "opencode", "opencode-tts.json")
 }
 
+export function projectConfigPath(): string {
+  return join(process.cwd(), ".opencode", "opencode-tts.json")
+}
+
+/** A project file wins over the global one; there is no per-key merge across files. */
+export function resolveConfigPath(): string {
+  const project = projectConfigPath()
+  return existsSync(project) ? project : defaultConfigPath()
+}
+
 export function validRate(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= MIN_RATE && value <= MAX_RATE
     ? value
@@ -51,7 +61,7 @@ export function validLanguage(value: unknown): string | undefined {
 
 export function loadTtsConfig(
   options: Readonly<Record<string, unknown>>,
-  path: string = defaultConfigPath(),
+  path: string = resolveConfigPath(),
 ): LoadedTtsConfig {
   const warnings: string[] = []
   const fallbackLanguage = systemLanguage()
