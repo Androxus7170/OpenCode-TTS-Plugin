@@ -133,7 +133,7 @@ describe.skipIf(!windows || !binary)("player.ps1", () => {
     "replays the same file twice at 1.5x",
     async () => {
       const file = join(tmpdir(), `opencode-tts-replay-${process.pid}-${Date.now()}.wav`)
-      writeFileSync(file, silentWav(2))
+      writeFileSync(file, silentWav(2.2))
       const worker = startWorker()
       try {
         for (const id of [1, 2]) {
@@ -141,7 +141,7 @@ describe.skipIf(!windows || !binary)("player.ps1", () => {
           await worker.next((event) => event.type === "started" && event.id === id)
           const started = Date.now()
           await worker.next((event) => event.type === "ended" && event.id === id)
-          // Two seconds at 1.5x last ~1.3 s.
+          // 2.2 seconds at 1.5x last ~1.5 s.
           const elapsed = Date.now() - started
           expect(elapsed).toBeGreaterThan(1150)
           expect(elapsed).toBeLessThan(1800)
@@ -159,17 +159,41 @@ describe.skipIf(!windows || !binary)("player.ps1", () => {
     "plays a file at 2x",
     async () => {
       const file = join(tmpdir(), `opencode-tts-double-${process.pid}-${Date.now()}.wav`)
-      writeFileSync(file, silentWav(2))
+      writeFileSync(file, silentWav(2.2))
       const worker = startWorker()
       try {
         await worker.send({ id: 1, type: "play", file, rate: 2 })
         await worker.next((event) => event.type === "started" && event.id === 1)
         const started = Date.now()
         await worker.next((event) => event.type === "ended" && event.id === 1)
-        // Two seconds at 2x last ~1 s.
+        // 2.2 seconds at 2x last ~1.1 s.
         const elapsed = Date.now() - started
         expect(elapsed).toBeGreaterThan(850)
-        expect(elapsed).toBeLessThan(1250)
+        expect(elapsed).toBeLessThan(1400)
+        expect(worker.events.some((event) => event.type === "error")).toBe(false)
+      } finally {
+        await worker.close()
+        rmSync(file, { force: true })
+      }
+    },
+    { timeout: 30_000 },
+  )
+
+  test(
+    "plays a file at 0.75x",
+    async () => {
+      const file = join(tmpdir(), `opencode-tts-slow-${process.pid}-${Date.now()}.wav`)
+      writeFileSync(file, silentWav(2.2))
+      const worker = startWorker()
+      try {
+        await worker.send({ id: 1, type: "play", file, rate: 0.75 })
+        await worker.next((event) => event.type === "started" && event.id === 1)
+        const started = Date.now()
+        await worker.next((event) => event.type === "ended" && event.id === 1)
+        // 2.2 seconds at 0.75x last ~2.9 s.
+        const elapsed = Date.now() - started
+        expect(elapsed).toBeGreaterThan(2400)
+        expect(elapsed).toBeLessThan(3400)
         expect(worker.events.some((event) => event.type === "error")).toBe(false)
       } finally {
         await worker.close()

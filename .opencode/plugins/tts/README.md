@@ -148,6 +148,7 @@ Un informe nuevo que llega mientras suena no interrumpe la lectura; queda listo 
 - **Solo Windows.** Usa PowerShell 7 y, si no está, Windows PowerShell 5.1. No hay soporte para Linux ni macOS.
 - **Motor Google no oficial.** Usa el endpoint `batchexecute` de Google Translate, que no es una API pública: `robots.txt` lo desdispone y los términos de servicio prohíben el acceso automatizado. Puede cambiar, limitar o dejar de funcionar sin aviso. El motor offline es el defecto.
 - **Tono a 1.5×.** El motor Google acelera con `MediaPlayer`, que sube el tono; no hay rate nativo ni ffmpeg instalado.
+- **Fragmentos cortos.** Los fragmentos de menos de 2 s se reproducen a 1× aunque el rate configurado sea mayor; así la corrección de arranque de Google no se come el audio.
 - **Voces SAPI clásicas.** Solo aparecen las voces SAPI instaladas. Las voces naturales de Windows 11 necesitan NaturalVoiceSAPIAdapter para exponerse como SAPI.
 - **Clic no documentado.** El ratón en slots no forma parte de la API documentada de plugins; si el clic no funciona, usa los comandos slash.
 - **Sin auto-play.** No lee mensajes intermedios, razonamiento ni llamadas a herramientas; solo el último mensaje del asistente con texto, y omite los bloques de código.

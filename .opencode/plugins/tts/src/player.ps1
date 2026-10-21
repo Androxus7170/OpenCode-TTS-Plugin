@@ -135,17 +135,16 @@ while ($true) {
                             }
                             # A corrupt file or a missing codec leaves the media without a duration.
                             if (-not $media.NaturalDuration.HasTimeSpan) {
-                                $media.Close()
-                                $mediaId = $null
                                 throw 'No se pudo reproducir el audio (archivo inválido o códec ausente).'
                             }
-                            Start-Sleep -Milliseconds 200
                             $short = $media.NaturalDuration.TimeSpan.TotalSeconds -lt 2
-                            # Short fragments play at 1x: the correction's mute can swallow them.
+                            # Short fragments play at 1x: the rate correction can finish before the seek.
                             if ([Math]::Abs($rate - 1) -le 0.001 -or $short) {
                                 $media.Play()
                             } else {
                                 # WPF starts falsely when the rate is set before Play: mute hides it and the seek restores the real beginning.
+                                # Only the rate path waits: the 1x path needs no correction.
+                                Start-Sleep -Milliseconds 200
                                 $media.SpeedRatio = $rate
                                 $volume = $media.Volume
                                 $media.Volume = 0
@@ -161,7 +160,8 @@ while ($true) {
                             $mediaId = $id
                             Emit ([ordered]@{ type = 'started'; id = $id })
                         } catch {
-                            try { $media.Stop(); $media.Close() } catch {}
+                            try { $media.Stop() } catch {}
+                            try { $media.Close() } catch {}
                             $mediaId = $null
                             throw
                         }
