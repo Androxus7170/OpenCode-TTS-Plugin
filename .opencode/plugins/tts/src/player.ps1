@@ -125,24 +125,46 @@ while ($true) {
                             $mediaId = $null
                         }
 
-                        $media.Open([Uri]::new($file))
-                        $media.Play()
-                        # WPF starts from a false position if SpeedRatio is set before playback advances.
-                        $watch = [Diagnostics.Stopwatch]::StartNew()
-                        while ($media.Position.TotalMilliseconds -le 0 -and $watch.ElapsedMilliseconds -lt 1000) {
-                            Start-Sleep -Milliseconds 10
-                        }
-                        Start-Sleep -Milliseconds 50
-                        # A corrupt file or a missing codec leaves Position at 0 with no duration.
-                        if ($media.Position.TotalMilliseconds -le 0 -and -not $media.NaturalDuration.HasTimeSpan) {
-                            $media.Close()
+                        try {
+                            # A rate set after Play cuts the first words of every fragment.
+                            $media.SpeedRatio = 1
+                            $media.Open([Uri]::new($file))
+                            $watch = [Diagnostics.Stopwatch]::StartNew()
+                            while (-not $media.NaturalDuration.HasTimeSpan -and $watch.ElapsedMilliseconds -lt 2000) {
+                                Start-Sleep -Milliseconds 10
+                            }
+                            # A corrupt file or a missing codec leaves the media without a duration.
+                            if (-not $media.NaturalDuration.HasTimeSpan) {
+                                $media.Close()
+                                $mediaId = $null
+                                throw 'No se pudo reproducir el audio (archivo inválido o códec ausente).'
+                            }
+                            Start-Sleep -Milliseconds 200
+                            $short = $media.NaturalDuration.TimeSpan.TotalSeconds -lt 2
+                            # Short fragments play at 1x: the correction's mute can swallow them.
+                            if ([Math]::Abs($rate - 1) -le 0.001 -or $short) {
+                                $media.Play()
+                            } else {
+                                # WPF starts falsely when the rate is set before Play: mute hides it and the seek restores the real beginning.
+                                $media.SpeedRatio = $rate
+                                $volume = $media.Volume
+                                $media.Volume = 0
+                                try {
+                                    $media.Play()
+                                    Start-Sleep -Milliseconds 100
+                                    $media.Position = [TimeSpan]::Zero
+                                } finally {
+                                    $media.Volume = $volume
+                                }
+                            }
+                            # SpeedRatio changes speed, not pitch: at 1.5x Google raises the tone (known limit).
+                            $mediaId = $id
+                            Emit ([ordered]@{ type = 'started'; id = $id })
+                        } catch {
+                            try { $media.Stop(); $media.Close() } catch {}
                             $mediaId = $null
-                            throw 'No se pudo reproducir el audio (archivo inválido o códec ausente).'
+                            throw
                         }
-                        # SpeedRatio changes speed, not pitch: at 1.5x Google raises the tone (known limit).
-                        $media.SpeedRatio = $rate
-                        $mediaId = $id
-                        Emit ([ordered]@{ type = 'started'; id = $id })
                     }
                     'pause' {
                         if ($synth.State -eq [System.Speech.Synthesis.SynthesizerState]::Speaking) { $synth.Pause() }
