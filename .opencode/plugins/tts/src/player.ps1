@@ -19,6 +19,13 @@ $media = [System.Windows.Media.MediaPlayer]::new()
 $currentId = $null
 $mediaId = $null
 
+# One entry per enabled voice: a duplicated name would make an exact match ambiguous.
+function Get-EnabledVoices {
+    $synth.GetInstalledVoices() |
+        Where-Object { $_.Enabled } |
+        Sort-Object { $_.VoiceInfo.Name } -Unique
+}
+
 function Reset-Speech {
     $synth.SpeakAsyncCancelAll()
     # CancelAll leaves a paused synthesizer paused; later SpeakAsync calls stay silent.
@@ -41,11 +48,10 @@ while ($true) {
                 $id = $order.id
                 switch ([string]$order.type) {
                     'voices' {
-                        $names = @($synth.GetInstalledVoices() |
-                            Where-Object { $_.Enabled } |
-                            ForEach-Object { $_.VoiceInfo.Name } |
-                            Sort-Object -Unique)
-                        Emit ([ordered]@{ type = 'voices'; id = $id; voices = $names })
+                        $details = @(Get-EnabledVoices |
+                            ForEach-Object { [pscustomobject]@{ name = $_.VoiceInfo.Name; culture = $_.VoiceInfo.Culture.Name } })
+                        $names = @($details | ForEach-Object { $_.name })
+                        Emit ([ordered]@{ type = 'voices'; id = $id; voices = $names; details = $details })
                     }
                     'speak' {
                         $text = [string]$order.text
@@ -57,14 +63,42 @@ while ($true) {
                             $mediaId = $null
                         }
 
-                        if ($null -ne $order.voice -and [string]$order.voice -ne '') {
-                            $pattern = [string]$order.voice
-                            $voice = $synth.GetInstalledVoices() |
-                                Where-Object { $_.Enabled -and $_.VoiceInfo.Name.IndexOf($pattern, [StringComparison]::OrdinalIgnoreCase) -ge 0 } |
+                        # Exact name wins; a unique substring is a convenience, several matches are an error.
+                        $voices = @(Get-EnabledVoices)
+                        $voice = $null
+                        $pattern = [string]$order.voice
+                        $language = [string]$order.language
+                        if ($pattern -ne '') {
+                            $voice = $voices |
+                                Where-Object { $_.VoiceInfo.Name -ieq $pattern } |
                                 Select-Object -First 1
-                            if ($null -eq $voice) { throw "No se encontró una voz que contenga '$pattern'." }
-                            $synth.SelectVoice($voice.VoiceInfo.Name)
+                            if ($null -eq $voice) {
+                                $candidates = @($voices |
+                                    Where-Object { $_.VoiceInfo.Name.IndexOf($pattern, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+                                if ($candidates.Count -eq 1) {
+                                    $voice = $candidates[0]
+                                } elseif ($candidates.Count -gt 1) {
+                                    $names = ($candidates | Select-Object -First 8 | ForEach-Object { $_.VoiceInfo.Name }) -join ', '
+                                    if ($candidates.Count -gt 8) { $names = "$names, ..." }
+                                    throw "Voz ambigua '$pattern'. Candidatas: $names"
+                                } else {
+                                    throw "No se encontró una voz que contenga '$pattern'."
+                                }
+                            }
+                        } elseif ($language -ne '') {
+                            $language = $language.ToLowerInvariant().Split('-')[0]
+                            $voice = $voices |
+                                Where-Object {
+                                    $_.VoiceInfo.Culture.TwoLetterISOLanguageName -ieq $language -or
+                                    $_.VoiceInfo.Culture.Name.StartsWith("$language-", [StringComparison]::OrdinalIgnoreCase)
+                                } |
+                                Select-Object -First 1
+                            if ($null -eq $voice) {
+                                $available = ($voices | ForEach-Object { $_.VoiceInfo.Culture.Name } | Sort-Object -Unique) -join ', '
+                                throw "No hay voz para el idioma '$language'. Idiomas disponibles: $available"
+                            }
                         }
+                        if ($null -ne $voice) { $synth.SelectVoice($voice.VoiceInfo.Name) }
 
                         $rate = [int]$order.rate
                         if ($rate -lt -10) { $rate = -10 } elseif ($rate -gt 10) { $rate = 10 }

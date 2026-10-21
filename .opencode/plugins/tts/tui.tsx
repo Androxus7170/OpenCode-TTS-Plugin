@@ -1,5 +1,8 @@
 /** @jsxImportSource @opentui/solid */
 import { Plugin } from "@opencode/plugin/tui"
+import { writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { createSignal } from "solid-js"
 import { loadTtsConfig } from "./src/config.ts"
 import { PowerShellPlayer } from "./src/player.ts"
@@ -21,7 +24,10 @@ export default Plugin.define({
       notify({ variant: "warning", message: `Google limita la velocidad a ${MAX_PLAYBACK_RATE.toFixed(1)}x.` })
     }
 
-    const player = new PowerShellPlayer({ voice: config.voice })
+    const player = new PowerShellPlayer({
+      voice: config.voice,
+      language: config.languageExplicit ? config.language : undefined,
+    })
     const service = createTtsService({
       player,
       notify,
@@ -41,6 +47,22 @@ export default Plugin.define({
     }
     const stopSucceeded = context.data.on("session.execution.succeeded", onTurnEnd)
     const stopFailed = context.data.on("session.execution.failed", onTurnEnd)
+
+    const listVoices = async () => {
+      try {
+        const voices = await player.listVoices()
+        if (voices.length === 0) {
+          notify({ variant: "warning", message: "No hay voces SAPI instaladas." })
+          return
+        }
+        const path = join(tmpdir(), "opencode-tts-voices.txt")
+        const lines = voices.map((voice) => (voice.culture ? `${voice.name} — ${voice.culture}` : voice.name))
+        writeFileSync(path, `${lines.join("\n")}\n`)
+        context.ui.toast.show({ variant: "info", message: `${voices.length} voces en ${path}` })
+      } catch (error) {
+        notify({ variant: "error", message: error instanceof Error ? error.message : String(error) })
+      }
+    }
 
     context.keymap.layer(() => ({
       mode: "global",
@@ -67,6 +89,14 @@ export default Plugin.define({
           slash: { name: "tts-stop" },
           run: () => {
             service.stop()
+          },
+        },
+        {
+          id: "tts.voices",
+          title: "TTS: listar voces instaladas",
+          slash: { name: "tts-voices" },
+          run: () => {
+            void listVoices()
           },
         },
       ],

@@ -10,7 +10,29 @@ const script = join(import.meta.dir, "..", "src", "player.ps1")
 const windows = process.platform === "win32"
 const binary = Bun.which("pwsh") ?? Bun.which("powershell.exe")
 
-type PlayerEvent = { readonly type: string; readonly id?: number; readonly voices?: string[] }
+type PlayerEvent = {
+  readonly type: string
+  readonly id?: number
+  readonly message?: string
+  readonly voices?: string[]
+  readonly details?: { readonly name: string; readonly culture?: string }[]
+}
+
+/** A strict substring shared by two names: the worker must call it ambiguous. */
+function ambiguousPattern(names: readonly string[]): string | undefined {
+  const lower = names.map((name) => name.toLowerCase())
+  for (const name of names) {
+    for (let start = 0; start < name.length; start++) {
+      for (let end = start + 4; end <= name.length; end++) {
+        const pattern = name.slice(start, end)
+        const needle = pattern.toLowerCase()
+        if (lower.includes(needle)) continue
+        if (lower.filter((other) => other.includes(needle)).length > 1) return pattern
+      }
+    }
+  }
+  return undefined
+}
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([
@@ -145,6 +167,92 @@ describe.skipIf(!windows || !binary)("player.ps1", () => {
       } finally {
         await worker.close()
         rmSync(file, { force: true })
+      }
+    },
+    { timeout: 20_000 },
+  )
+
+  test(
+    "selects an installed voice by exact name and by language",
+    async () => {
+      const worker = startWorker()
+      try {
+        await worker.send({ id: 1, type: "voices" })
+        const listed = await worker.next((event) => event.type === "voices")
+        const details = listed.details ?? []
+        const name = details[0]?.name ?? listed.voices?.[0]
+        if (!name) throw new Error("the worker listed no voices")
+
+        await worker.send({ id: 2, type: "speak", text: "Prueba de voz exacta.", rate: 0, voice: name.toUpperCase(), mute: true })
+        await worker.next((event) => event.type === "started" && event.id === 2, 5_000)
+
+        const language = details[0]?.culture
+        if (!language) throw new Error("the worker listed no culture for its first voice")
+        await worker.send({ id: 3, type: "speak", text: "Prueba de idioma.", rate: 0, language, mute: true })
+        await worker.next((event) => event.type === "started" && event.id === 3, 5_000)
+      } finally {
+        await worker.close()
+      }
+    },
+    { timeout: 20_000 },
+  )
+
+  test(
+    "reports an unknown language",
+    async () => {
+      const worker = startWorker()
+      try {
+        await worker.send({ id: 1, type: "speak", text: "Prueba.", rate: 0, language: "zz", mute: true })
+        const event = await worker.next((candidate) => candidate.type === "error" && candidate.id === 1, 10_000)
+        expect(event.message).toContain("No hay voz para el idioma")
+      } finally {
+        await worker.close()
+      }
+    },
+    { timeout: 20_000 },
+  )
+
+
+  test(
+    "reports an unknown voice",
+    async () => {
+      const worker = startWorker()
+      try {
+        await worker.send({
+          id: 1,
+          type: "speak",
+          text: "Prueba.",
+          rate: 0,
+          voice: "opencode-tts-voz-inexistente",
+          mute: true,
+        })
+        const event = await worker.next((candidate) => candidate.type === "error" && candidate.id === 1, 10_000)
+        expect(event.message).toContain("No se encontró una voz que contenga")
+      } finally {
+        await worker.close()
+      }
+    },
+    { timeout: 20_000 },
+  )
+
+  test(
+    "reports an ambiguous voice with its candidates",
+    async () => {
+      const worker = startWorker()
+      try {
+        await worker.send({ id: 1, type: "voices" })
+        const listed = await worker.next((event) => event.type === "voices")
+        const names = listed.details?.map((voice) => voice.name) ?? listed.voices ?? []
+        const pattern = ambiguousPattern(names)
+        // A machine with a single voice cannot produce this error.
+        if (pattern === undefined) return
+
+        await worker.send({ id: 2, type: "speak", text: "Prueba.", rate: 0, voice: pattern, mute: true })
+        const event = await worker.next((candidate) => candidate.type === "error" && candidate.id === 2, 10_000)
+        expect(event.message).toContain("Voz ambigua")
+        expect(event.message).toContain("Candidatas:")
+      } finally {
+        await worker.close()
       }
     },
     { timeout: 20_000 },

@@ -2,6 +2,8 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
 import { createInterface } from "node:readline"
 import { fileURLToPath } from "node:url"
 
+export type VoiceInfo = { readonly name: string; readonly culture?: string }
+
 export type PlayerOrder =
   | { readonly type: "play"; readonly text: string; readonly rate: number }
   | { readonly type: "play-file"; readonly file: string; readonly rate: number }
@@ -10,7 +12,7 @@ export type PlayerOrder =
   | { readonly type: "stop" }
 
 type WorkerOrder =
-  | { readonly type: "speak"; readonly text: string; readonly rate: number; readonly voice?: string }
+  | { readonly type: "speak"; readonly text: string; readonly rate: number; readonly voice?: string; readonly language?: string }
   | { readonly type: "play"; readonly file: string; readonly rate: number }
 
 type WorkerCommand = { readonly type: "pause" | "resume" | "stop" }
@@ -34,10 +36,16 @@ type PlayerEvent = {
   readonly type?: string
   readonly id?: number
   readonly message?: string
+  readonly voices?: readonly string[]
+  readonly details?: readonly VoiceInfo[]
 }
 
+/** Older workers only send names; newer ones send `details` with the culture. */
+const toVoices = (event: PlayerEvent): readonly VoiceInfo[] =>
+  event.details ?? (event.voices ?? []).map((name) => ({ name }))
+
 type PendingStart = {
-  readonly resolve: () => void
+  readonly resolve: (event: PlayerEvent) => void
   readonly reject: (error: Error) => void
   readonly timer: ReturnType<typeof setTimeout>
 }
@@ -45,6 +53,7 @@ type PendingStart = {
 export type PowerShellPlayerOptions = {
   readonly binary?: string
   readonly voice?: string
+  readonly language?: string
   readonly scriptPath?: string
   readonly startTimeoutMs?: number
 }
@@ -53,6 +62,7 @@ export type PowerShellPlayerOptions = {
 export class PowerShellPlayer implements Player {
   readonly #binary: string | undefined
   readonly #voice: string | undefined
+  readonly #language: string | undefined
   readonly #scriptPath: string | undefined
   readonly #startTimeoutMs: number
   #process: ChildProcessWithoutNullStreams | undefined
@@ -66,6 +76,7 @@ export class PowerShellPlayer implements Player {
   constructor(options: PowerShellPlayerOptions = {}) {
     this.#binary = options.binary
     this.#voice = options.voice
+    this.#language = options.language
     this.#scriptPath = options.scriptPath
     this.#startTimeoutMs = options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS
   }
@@ -75,11 +86,36 @@ export class PowerShellPlayer implements Player {
   }
 
   async play(text: string, rate: number): Promise<void> {
-    return this.#start({ type: "speak", text, rate, voice: this.#voice })
+    return this.#start({ type: "speak", text, rate, voice: this.#voice, language: this.#language })
   }
 
   async playFile(file: string, rate: number): Promise<void> {
     return this.#start({ type: "play", file, rate })
+  }
+
+  async listVoices(): Promise<readonly VoiceInfo[]> {
+    const child = this.#process ?? this.#spawn()
+    if (!child.stdin.writable) throw new Error("El proceso de voz no acepta órdenes.")
+
+    const id = this.#nextId++
+    const { promise, resolve, reject } = Promise.withResolvers<readonly VoiceInfo[]>()
+    const timer = setTimeout(() => {
+      this.#shutdown(child, "El proceso de voz no respondió.")
+      child.kill()
+    }, this.#startTimeoutMs)
+    this.#pending.set(id, {
+      resolve: (event) => resolve(toVoices(event)),
+      reject,
+      timer,
+    })
+    try {
+      child.stdin.write(`${JSON.stringify({ id, type: "voices" })}\n`)
+    } catch (error) {
+      clearTimeout(timer)
+      this.#pending.delete(id)
+      throw error
+    }
+    return promise
   }
 
   async #start(order: WorkerOrder): Promise<void> {
@@ -92,7 +128,7 @@ export class PowerShellPlayer implements Player {
       this.#shutdown(child, "El proceso de voz no respondió.")
       child.kill()
     }, this.#startTimeoutMs)
-    this.#pending.set(id, { resolve, reject, timer })
+    this.#pending.set(id, { resolve: () => resolve(), reject, timer })
     try {
       child.stdin.write(`${JSON.stringify({ id, ...order })}\n`)
     } catch (error) {
@@ -173,12 +209,22 @@ export class PowerShellPlayer implements Player {
       return
     }
 
+    if (event.type === "voices" && typeof event.id === "number") {
+      const pending = this.#pending.get(event.id)
+      if (pending) {
+        clearTimeout(pending.timer)
+        pending.resolve(event)
+        this.#pending.delete(event.id)
+      }
+      return
+    }
+
     if (event.type === "started" && typeof event.id === "number") {
       this.#playingId = event.id
       const pending = this.#pending.get(event.id)
       if (pending) {
         clearTimeout(pending.timer)
-        pending.resolve()
+        pending.resolve(event)
         this.#pending.delete(event.id)
       }
       return
