@@ -21,7 +21,8 @@ function validLanguage(value: unknown): string | undefined {
     : undefined
 }
 
-const icon = (state: TtsState) => (state === "playing" ? "⏸" : state === "starting" ? "…" : "▶")
+const label = (state: TtsState) =>
+  state === "playing" ? "[ ∥ Pausa ]" : state === "starting" ? "[ … ]" : "[ ▷ Play ]"
 
 export default Plugin.define({
   id: "opencode-plugin-tts.tui",
@@ -115,21 +116,29 @@ export default Plugin.define({
 
     const [state, setState] = createSignal(service.state())
     const offState = service.subscribe(setState)
+    const [playHovered, setPlayHovered] = createSignal(false)
+    const [stopHovered, setStopHovered] = createSignal(false)
+    // primary.base/hovered resolve to text.base; selected is the visible accent.
+    const accent = () => context.theme.text.action.primary.selected
     const offSlot = context.ui.slot({
       append: "prompt.footer.status",
       render: () => (
-        <box flexDirection="row" gap={1}>
+        <box flexDirection="row" gap={2}>
           <text
-            fg={context.theme.text.base}
+            fg={playHovered() ? accent() : context.theme.text.base}
             onMouseUp={() => (state() === "playing" ? void service.pause() : void service.play())}
+            onMouseOver={() => setPlayHovered(true)}
+            onMouseOut={() => setPlayHovered(false)}
           >
-            {icon(state())}
+            {label(state())}
           </text>
           <text
-            fg={state() === "idle" ? context.theme.text.muted : context.theme.text.base}
+            fg={state() === "idle" ? context.theme.text.muted : stopHovered() ? accent() : context.theme.text.base}
             onMouseUp={() => service.stop()}
+            onMouseOver={() => setStopHovered(true)}
+            onMouseOut={() => setStopHovered(false)}
           >
-            ■
+            [ ■ Stop ]
           </text>
         </box>
       ),

@@ -71,10 +71,12 @@ Un valor inválido cae a su defecto con un aviso y no impide arrancar el TUI.
 
 En la barra de estado del prompt:
 
-- `▶` reproduce el informe, o reanuda si está pausado.
-- `⏸` pausa mientras suena.
-- `…` aparece mientras arranca la reproducción; si sigue así a los 2 s, se avisa.
-- `■` detiene y reinicia la lectura desde el principio.
+- `[ ▷ Play ]` reproduce el informe, o reanuda si está pausado.
+- `[ ∥ Pausa ]` pausa mientras suena.
+- `[ … ]` aparece mientras arranca la reproducción; si sigue así a los 2 s, se avisa.
+- `[ ■ Stop ]` detiene y reinicia la lectura desde el principio.
+
+Al pasar el ratón por un botón activo, el texto usa el color de acento del tema.
 
 Los mismos controles están disponibles como comandos slash, el respaldo cuando el clic no responde:
 
