@@ -1,0 +1,38 @@
+{
+  "name": "opencode-plugin-tts",
+  "version": "0.1.0",
+  "description": "Lee en voz alta el informe del último turno en la TUI de opencode.",
+  "type": "module",
+  "license": "MIT",
+  "os": [
+    "win32"
+  ],
+  "exports": {
+    ".": "./index.ts",
+    "./tui": "./tui.tsx"
+  },
+  "files": [
+    "index.ts",
+    "tui.tsx",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "@opencode/plugin": ">=2.0.32 <3",
+    "@opentui/core": ">=0.5.8 <1",
+    "@opentui/solid": ">=0.5.8 <1",
+    "solid-js": ">=1.9.0 <2"
+  },
+  "peerDependenciesMeta": {
+    "@opentui/core": {
+      "optional": true
+    },
+    "@opentui/solid": {
+      "optional": true
+    },
+    "solid-js": {
+      "optional": true
+    }
+  }
+}

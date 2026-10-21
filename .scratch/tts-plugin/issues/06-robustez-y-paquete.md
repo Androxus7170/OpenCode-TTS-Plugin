@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (Lectura offline de punta a punta), 04 (Controles clicables en la barra de estado), 05 (Motor Google).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Una configuración inválida cae a los valores por defecto con aviso, sin romper el TUI.
 - [ ] Si el proceso muere, se avisa una vez y se relanza en el siguiente play.

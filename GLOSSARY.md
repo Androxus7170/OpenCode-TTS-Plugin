@@ -33,8 +33,8 @@ La fuente de voz: offline o Google. Se elige por configuración.
 _Avoid_: engine, backend, proveedor
 
 **Motor offline**:
-El que sintetiza con las voces instaladas en Windows, sin conexión a red.
-_Avoid_: SAPI, motor local, motor nativo
+El que sintetiza con las voces instaladas en Windows, sin conexión a red. En la configuración se identifica como `sapi`.
+_Avoid_: motor local, motor nativo
 
 **Motor Google**:
 El que sintetiza con el servicio de Google Translate.

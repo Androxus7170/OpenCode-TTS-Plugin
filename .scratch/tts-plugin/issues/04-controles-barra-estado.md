@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (Spike de viabilidad del reproductor y del clic), 03 (Lectura offline de punta a punta).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Dos ítems visibles en la barra de estado durante la sesión.
 - [ ] El clic en play/pausa inicia, pausa o reanuda según el estado actual.

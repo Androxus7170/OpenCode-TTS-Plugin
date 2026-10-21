@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] El paquete carga en opencode v2 con su mitad de servidor no-op y su mitad TUI, sin errores al iniciar.
 - [ ] Tras un turno, el informe guardado es el último mensaje del asistente con texto; los mensajes intermedios y las partes de razonamiento o herramientas quedan fuera.
