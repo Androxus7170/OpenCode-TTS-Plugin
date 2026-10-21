@@ -4,7 +4,7 @@ Lee en voz alta el **informe** del último turno en la TUI de opencode. Windows 
 
 - Motor offline por defecto con las voces SAPI instaladas, sin red ni binarios externos.
 - Motor Google opcional para idiomas o timbres que el sistema no cubre.
-- Un único rate, 1.5 por defecto, compartido por ambos motores.
+- Un único rate, 1.5 por defecto, compartido por ambos motores; Google se limita a 2.0×.
 - Controles en la barra de estado y comandos slash de respaldo.
 - Sin auto-play: el informe solo suena al pulsar play.
 
@@ -56,12 +56,31 @@ y decláralo en `opencode.json(c)`:
 
 ## Configuración
 
-Las opciones van en la entrada del plugin dentro de `plugins`:
+Además de `opencode.json`, el plugin lee un archivo global:
+
+`C:\Users\<usuario>\.config\opencode\opencode-tts.json`
+
+```json
+{
+  "engine": "sapi",
+  "rate": 2,
+  "language": "es",
+  "voice": "Helena"
+}
+```
+
+Crea el archivo si no existe; `voice` aplica a SAPI y `language` a Google.
+
+Es JSON estricto (sin comentarios ni comas finales) y se lee solo al arrancar: reinicia la TUI después de editarlo. Las claves desconocidas se ignoran con un aviso.
+
+Precedencia por clave: `opencode.json` (options) > archivo > valores por defecto.
+
+Las opciones también van en la entrada del plugin dentro de `plugins`:
 
 | Opción | Valores | Defecto | Descripción |
 | --- | --- | --- | --- |
 | `engine` | `sapi` \| `google` | `sapi` | Motor de voz. |
-| `rate` | `0.75`–`2.0` | `1.5` | Multiplicador de velocidad para ambos motores. |
+| `rate` | `0.75`–`3.0` | `1.5` | Multiplicador de velocidad; Google se limita a `2.0`. |
 | `voice` | subcadena | vacío | Voz SAPI a usar, sin distinguir mayúsculas. Vacío usa la voz del sistema. |
 | `language` | subtag primario, p. ej. `es` | idioma del sistema (subtag primario; Google rechaza `es-ES`) | Idioma del motor Google. |
 

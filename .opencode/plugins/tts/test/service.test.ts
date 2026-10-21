@@ -564,6 +564,13 @@ describe("google engine", () => {
     expect(fileOrders(player)[0].rate).toBe(0.75)
   })
 
+  test("caps the configured rate for Google playback", async () => {
+    const { service, player } = googleSetup({ rate: 3 })
+    service.update([user("lee"), assistant(text(first))])
+    expect(await service.play()).toBe(true)
+    expect(fileOrders(player)[0].rate).toBe(2)
+  })
+
   test("pause and resume keep the fragment and then continue", async () => {
     const { service, player, requests } = googleSetup()
     service.update([user("lee"), assistant(text(`${first} ${second}`))])

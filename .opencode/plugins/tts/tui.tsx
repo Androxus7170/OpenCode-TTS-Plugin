@@ -1,25 +1,10 @@
 /** @jsxImportSource @opentui/solid */
 import { Plugin } from "@opencode/plugin/tui"
 import { createSignal } from "solid-js"
+import { loadTtsConfig } from "./src/config.ts"
 import { PowerShellPlayer } from "./src/player.ts"
-import { DEFAULT_RATE, MAX_RATE, MIN_RATE } from "./src/rate.ts"
-import { createTtsService, type TtsEngine, type TtsNotice, type TtsState } from "./src/service.ts"
-
-function validRate(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= MIN_RATE && value <= MAX_RATE
-    ? value
-    : undefined
-}
-
-function validVoice(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined
-}
-
-function validLanguage(value: unknown): string | undefined {
-  return typeof value === "string" && /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(value.trim())
-    ? value.trim()
-    : undefined
-}
+import { MAX_PLAYBACK_RATE } from "./src/rate.ts"
+import { createTtsService, type TtsNotice, type TtsState } from "./src/service.ts"
 
 const label = (state: TtsState) =>
   state === "playing" ? "[ ∥ Pausa ]" : state === "starting" ? "[ … ]" : "[ ▷ Play ]"
@@ -29,48 +14,21 @@ export default Plugin.define({
   setup(context) {
     const notify = (notice: TtsNotice) => context.ui.toast.show(notice)
 
-    let rate = DEFAULT_RATE
-    if (context.options.rate !== undefined) {
-      const parsed = validRate(context.options.rate)
-      if (parsed === undefined) {
-        notify({ variant: "warning", message: `rate inválido; se usa ${DEFAULT_RATE}.` })
-      } else {
-        rate = parsed
-      }
+    const loaded = loadTtsConfig(context.options)
+    for (const message of loaded.warnings) notify({ variant: "warning", message })
+    const config = loaded.config
+    if (config.engine === "google" && config.rate > MAX_PLAYBACK_RATE) {
+      notify({ variant: "warning", message: `Google limita la velocidad a ${MAX_PLAYBACK_RATE.toFixed(1)}x.` })
     }
 
-    let voice: string | undefined
-    if (context.options.voice !== undefined) {
-      voice = validVoice(context.options.voice)
-      if (voice === undefined && context.options.voice !== "") {
-        notify({ variant: "warning", message: "voice inválido; se usa la voz del sistema." })
-      }
-    }
-
-    const player = new PowerShellPlayer({ voice })
-
-    let engine: TtsEngine = "sapi"
-    if (context.options.engine !== undefined) {
-      if (context.options.engine === "sapi" || context.options.engine === "google") {
-        engine = context.options.engine
-      } else {
-        notify({ variant: "warning", message: 'engine inválido; se usa "sapi".' })
-      }
-    }
-
-    // Google only accepts the primary subtag: es works, es-ES and pt-BR return no audio.
-    const systemLanguage = Intl.DateTimeFormat().resolvedOptions().locale.split("-")[0] || "en"
-    let language = systemLanguage
-    if (context.options.language !== undefined && context.options.language !== "") {
-      const parsed = validLanguage(context.options.language)
-      if (parsed === undefined) {
-        notify({ variant: "warning", message: `language inválido; se usa ${systemLanguage}.` })
-      } else {
-        language = parsed.split("-")[0].toLowerCase()
-      }
-    }
-
-    const service = createTtsService({ player, notify, rate, engine, language })
+    const player = new PowerShellPlayer({ voice: config.voice })
+    const service = createTtsService({
+      player,
+      notify,
+      rate: config.rate,
+      engine: config.engine,
+      language: config.language,
+    })
 
     const onTurnEnd = (event: { readonly data: { readonly sessionID: string } }) => {
       const sessionID = event.data.sessionID
