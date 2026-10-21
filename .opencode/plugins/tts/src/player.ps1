@@ -151,7 +151,7 @@ while ($true) {
                                 try {
                                     $media.Play()
                                     Start-Sleep -Milliseconds 100
-                                    $media.Position = [TimeSpan]::Zero
+                                    try { $media.Position = [TimeSpan]::Zero } catch {}
                                 } finally {
                                     $media.Volume = $volume
                                 }
