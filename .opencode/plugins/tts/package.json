@@ -1,5 +1,5 @@
 {
-  "name": "opencode-plugin-tts",
+  "name": "opencode-tts-plugin",
   "version": "0.1.0",
   "description": "Lee en voz alta el informe del último turno en la TUI de opencode.",
   "type": "module",

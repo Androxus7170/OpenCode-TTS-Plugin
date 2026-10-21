@@ -25,7 +25,7 @@ const label = (state: TtsState) =>
   state === "playing" ? "[ ∥ Pausa ]" : state === "starting" ? "[ … ]" : "[ ▷ Play ]"
 
 export default Plugin.define({
-  id: "opencode-plugin-tts.tui",
+  id: "opencode-tts-plugin.tui",
   setup(context) {
     const notify = (notice: TtsNotice) => context.ui.toast.show(notice)
 

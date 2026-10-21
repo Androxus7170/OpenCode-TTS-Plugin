@@ -1,4 +1,4 @@
-# opencode-plugin-tts
+# opencode-tts-plugin
 
 Lee en voz alta el **informe** del último turno en la TUI de opencode. Windows únicamente.
 
@@ -31,13 +31,13 @@ Para pasar opciones, declara el mismo directorio en `opencode.json(c)`:
 Con el paquete publicado en npm:
 
 ```sh
-opencode plugin add opencode-plugin-tts
+opencode plugin add opencode-tts-plugin
 ```
 
 Desde un tarball local:
 
 ```sh
-npm install ./opencode-plugin-tts-0.1.0.tgz
+npm install ./opencode-tts-plugin-0.1.0.tgz
 ```
 
 y decláralo en `opencode.json(c)`:
@@ -47,7 +47,7 @@ y decláralo en `opencode.json(c)`:
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "opencode-plugin-tts",
+      "package": "opencode-tts-plugin",
       "options": { "engine": "sapi", "rate": 1.5 }
     }
   ]

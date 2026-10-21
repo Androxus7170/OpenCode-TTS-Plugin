@@ -54,7 +54,7 @@ La reproducción es nativa: un proceso auxiliar persistente de Windows sintetiza
 
 ## Implementation Decisions
 
-- **Paquete npm** `opencode-plugin-tts`, ESM, TypeScript fuente, con `exports["./tui"]` para la mitad TUI. Incluye una mitad de servidor no-op: un paquete declarado en la configuración de opencode exige entrypoint de servidor, aunque toda la lógica viva en la TUI. Sin dependencias de runtime; solo peers (`@opencode/plugin`, OpenTUI, Solid).
+- **Paquete npm** `opencode-tts-plugin`, ESM, TypeScript fuente, con `exports["./tui"]` para la mitad TUI. Incluye una mitad de servidor no-op: un paquete declarado en la configuración de opencode exige entrypoint de servidor, aunque toda la lógica viva en la TUI. Sin dependencias de runtime; solo peers (`@opencode/plugin`, OpenTUI, Solid).
 - **Carga local**: el paquete es a la vez el directorio que opencode descubre; los entrypoints deben estar en la raíz del directorio, no bajo `src/`.
 - **Detección del turno**: suscripción a los eventos terminales `session.execution.succeeded` y `session.execution.failed`. No se usa `session.idle` (mismo instante, evita duplicados) ni `session.execution.interrupted`.
 - **Selección del informe**: desde el final de la lista de mensajes, se para en el primer mensaje de usuario y se toma el primer mensaje del asistente que contenga al menos una parte de texto. Se concatenan solo las partes de texto. Nada de heurísticas sobre razonamiento o herramientas.
