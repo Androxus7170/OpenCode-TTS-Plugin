@@ -6,7 +6,6 @@ import { join } from "node:path"
 import { createSignal } from "solid-js"
 import { loadTtsConfig } from "./src/config.ts"
 import { PowerShellPlayer } from "./src/player.ts"
-import { MAX_PLAYBACK_RATE } from "./src/rate.ts"
 import { createTtsService, type TtsNotice, type TtsState } from "./src/service.ts"
 
 const label = (state: TtsState) =>
@@ -20,9 +19,6 @@ export default Plugin.define({
     const loaded = loadTtsConfig(context.options)
     for (const message of loaded.warnings) notify({ variant: "warning", message })
     const config = loaded.config
-    if (config.engine === "google" && config.rate > MAX_PLAYBACK_RATE) {
-      notify({ variant: "warning", message: `Google limita la velocidad a ${MAX_PLAYBACK_RATE.toFixed(1)}x.` })
-    }
 
     const player = new PowerShellPlayer({
       voice: config.voice,

@@ -4,7 +4,7 @@ Lee en voz alta el **informe** del último turno en la TUI de opencode. Windows 
 
 - Motor Google por defecto; requiere red y usa un endpoint no oficial (ver Límites).
 - Motor SAPI offline opcional con las voces instaladas, sin red ni binarios externos.
-- Un único rate, 2 por defecto, compartido por ambos motores; Google se limita a 2.0×.
+- Un único rate, 2 por defecto, compartido por ambos motores; Google se limita a 4.0×.
 - Controles en la barra de estado y comandos slash de respaldo.
 - Sin auto-play: el informe solo suena al pulsar play.
 
@@ -80,7 +80,7 @@ Las opciones también van en la entrada del plugin dentro de `plugins`:
 | Opción | Valores | Defecto | Descripción |
 | --- | --- | --- | --- |
 | `engine` | `sapi` \| `google` | `google` | Motor de voz. |
-| `rate` | `0.75`–`3.0` | `2` | Multiplicador de velocidad; Google se limita a `2.0`. |
+| `rate` | `0.75`–`4.0` | `2` | Multiplicador de velocidad; Google se limita a `4.0`. |
 | `voice` | nombre exacto o subcadena única | vacío | Voz SAPI, sin distinguir mayúsculas. Vacío usa la voz del sistema o, si hay `language`, la primera voz de ese idioma. |
 | `language` | subtag primario, p. ej. `es` | idioma del sistema (subtag primario; Google rechaza `es-ES`) | Idioma del motor Google; en SAPI selecciona la primera voz de ese idioma cuando `voice` está vacío. |
 
@@ -120,7 +120,7 @@ Límites del adaptador, que el plugin no puede arreglar:
 - Las voces locales de **Narrator** requieren paquetes MSIX antiguos que Windows puede haber retirado.
 - Las voces **Azure** necesitan clave y región configuradas en el adaptador.
 
-Con `rate: 3.0` el SAPI clásico puede llegar hasta ~3× según la voz, pero el adaptador o su backend pueden saturarse antes y cortar el audio; baja el valor si ocurre. Google se limita a 2.0×.
+Con `rate: 3.0` el SAPI clásico llega a su máximo nativo (~3× según la voz); por encima de 3.0 no acelera más, y el adaptador o su backend pueden saturarse antes y cortar el audio. Google llega hasta 4.0×.
 
 ## Controles y comandos
 

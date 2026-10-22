@@ -138,7 +138,7 @@ describe("config loading", () => {
   })
 
   test("a rate above the maximum warns and falls back", () => {
-    const { config, warnings } = loadTtsConfig({ rate: 3.5 }, tempFile("{}"))
+    const { config, warnings } = loadTtsConfig({ rate: 4.5 }, tempFile("{}"))
 
     expect(warnings).toHaveLength(1)
     expect(config.rate).toBe(DEFAULT_RATE)

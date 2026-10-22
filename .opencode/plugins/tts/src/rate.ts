@@ -1,8 +1,10 @@
 export const DEFAULT_RATE = 2
 export const MIN_RATE = 0.75
-export const MAX_RATE = 3
-/** Google/WPF playback tops out at 2x; SAPI accepts the whole range. */
-export const MAX_PLAYBACK_RATE = 2
+export const MAX_RATE = 4
+/** Google/WPF playback reaches 4x; SAPI has its own native Rate limit. */
+export const MAX_PLAYBACK_RATE = 4
+/** System.Speech.Rate is limited to the [-10, 10] range. */
+const MAX_SPEECH_RATE = 10
 /** Anchor of the measured System.Speech table, not the configured default: Rate 4 ≈ 1.54x with Helena. */
 const CALIBRATED_RATE = 1.5
 
@@ -16,6 +18,6 @@ export function toPlaybackRate(multiplier: number): number {
 
 export function toSpeechRate(multiplier: number): number {
   const rate = clamp(multiplier, MAX_RATE)
-  if (rate < CALIBRATED_RATE) return Math.round((rate - 1) * 8)
-  return 4 + Math.round((rate - CALIBRATED_RATE) * 4)
+  const speech = rate < CALIBRATED_RATE ? Math.round((rate - 1) * 8) : 4 + Math.round((rate - CALIBRATED_RATE) * 4)
+  return Math.min(MAX_SPEECH_RATE, speech)
 }
