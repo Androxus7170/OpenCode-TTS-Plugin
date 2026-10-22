@@ -144,7 +144,6 @@ while ($true) {
                             } else {
                                 # WPF starts falsely when the rate is set before Play: mute hides it and the seek restores the real beginning.
                                 # Only the rate path waits: the 1x path needs no correction.
-                                Start-Sleep -Milliseconds 200
                                 $media.SpeedRatio = $rate
                                 $volume = $media.Volume
                                 $media.Volume = 0
@@ -209,7 +208,7 @@ while ($true) {
         }
     }
 
-    Start-Sleep -Milliseconds 50
+    Start-Sleep -Milliseconds 20
 }
 
 try { $synth.SpeakAsyncCancelAll() } catch {}
