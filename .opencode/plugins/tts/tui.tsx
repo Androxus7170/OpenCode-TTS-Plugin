@@ -36,17 +36,50 @@ export default Plugin.define({
       language: config.language,
     })
 
-    const onTurnEnd = (event: { readonly data: { readonly sessionID: string } }) => {
-      const sessionID = event.data.sessionID
-      // Reads come from the local cache; refresh it before selecting the report.
-      void context.data.session.message
+    const refreshes = new Map<string, Promise<void>>()
+    const revisions = new Map<string, number>()
+
+    const refresh = (sessionID: string) => {
+      const revision = (revisions.get(sessionID) ?? 0) + 1
+      revisions.set(sessionID, revision)
+
+      const promise: Promise<void> = context.data.session.message
         .sync(sessionID)
+        .then(() => {
+          if (revisions.get(sessionID) !== revision) return
+          service.update(sessionID, context.data.session.message.list(sessionID))
+        })
         .catch(() => {})
-        .then(() => service.update(context.data.session.message.list(sessionID)))
-        .catch(() => {})
+        .finally(() => {
+          if (refreshes.get(sessionID) === promise) refreshes.delete(sessionID)
+        })
+
+      refreshes.set(sessionID, promise)
+      return promise
     }
-    const stopSucceeded = context.data.on("session.execution.succeeded", onTurnEnd)
-    const stopFailed = context.data.on("session.execution.failed", onTurnEnd)
+
+    const refreshSession = (event: { readonly data: { readonly sessionID: string } }) => {
+      void refresh(event.data.sessionID)
+    }
+    const stopSucceeded = context.data.on("session.execution.succeeded", refreshSession)
+    const stopFailed = context.data.on("session.execution.failed", refreshSession)
+
+    const activeSessionID = () => {
+      const route = context.ui.router.current()
+      return route.type === "session" ? route.sessionID : undefined
+    }
+
+    const playActive = async () => {
+      const sessionID = activeSessionID()
+      if (sessionID === undefined) return
+
+      const pending = refreshes.get(sessionID)
+      if (pending) await pending
+
+      if (service.report(sessionID) === undefined) await refresh(sessionID)
+
+      await service.play(sessionID)
+    }
 
     const listVoices = async () => {
       try {
@@ -72,7 +105,7 @@ export default Plugin.define({
           title: "TTS: leer el informe",
           slash: { name: "tts-play" },
           run: () => {
-            void service.play()
+            void playActive()
           },
         },
         {
@@ -114,7 +147,7 @@ export default Plugin.define({
         <box flexDirection="row" gap={2}>
           <text
             fg={playHovered() ? accent() : context.theme.text.base}
-            onMouseUp={() => (state() === "playing" ? void service.pause() : void service.play())}
+            onMouseUp={() => (state() === "playing" ? void service.pause() : void playActive())}
             onMouseOver={() => setPlayHovered(true)}
             onMouseOut={() => setPlayHovered(false)}
           >

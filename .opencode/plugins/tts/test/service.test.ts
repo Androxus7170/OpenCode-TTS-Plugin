@@ -12,6 +12,8 @@ const text = (value: string): Part => ({ type: "text", text: value })
 const reasoning = (value: string): Part => ({ type: "reasoning", text: value })
 const tool = (): Part => ({ type: "tool" })
 
+const SESSION = "ses_test"
+
 class FakePlayer implements Player {
   readonly orders: PlayerOrder[] = []
   nextPlay: Promise<void> = Promise.resolve()
@@ -124,8 +126,8 @@ describe("report selection", () => {
   for (const { name, messages, expected } of cases) {
     test(name, () => {
       const { service } = setup()
-      service.update(messages)
-      expect(service.report()).toBe(expected)
+      service.update(SESSION, messages)
+      expect(service.report(SESSION)).toBe(expected)
     })
   }
 })
@@ -198,16 +200,16 @@ describe("markdown flattening", () => {
   for (const { name, markdown, expected } of cases) {
     test(name, async () => {
       const { service, player } = setup()
-      service.update([user("lee"), assistant(text(markdown))])
-      expect(await service.play()).toBe(true)
+      service.update(SESSION, [user("lee"), assistant(text(markdown))])
+      expect(await service.play(SESSION)).toBe(true)
       expect(player.orders).toEqual([{ type: "play", text: expected, rate: 4 }])
     })
   }
 
   test("a report made only of code is empty and warns", async () => {
     const { service, player, notices } = setup()
-    service.update([user("lee"), assistant(text("```ts\nconst x = 1\n```"))])
-    expect(await service.play()).toBe(false)
+    service.update(SESSION, [user("lee"), assistant(text("```ts\nconst x = 1\n```"))])
+    expect(await service.play(SESSION)).toBe(false)
     expect(player.orders).toEqual([])
     expect(notices).toHaveLength(1)
     expect(notices[0].message).toContain("texto")
@@ -217,19 +219,19 @@ describe("markdown flattening", () => {
 describe("play, pause and stop", () => {
   test("play speaks the selected report", async () => {
     const { service, player } = setup()
-    service.update([user("lee"), assistant(text("Hola."))])
-    expect(await service.play()).toBe(true)
+    service.update(SESSION, [user("lee"), assistant(text("Hola."))])
+    expect(await service.play(SESSION)).toBe(true)
     expect(player.orders).toEqual([{ type: "play", text: "Hola.", rate: 4 }])
     expect(service.state()).toBe("playing")
   })
 
   test("play is starting until the player accepts the order", async () => {
     const { service, player } = setup()
-    service.update([user("lee"), assistant(text("Hola."))])
+    service.update(SESSION, [user("lee"), assistant(text("Hola."))])
     const gate = Promise.withResolvers<void>()
     player.nextPlay = gate.promise
 
-    const played = service.play()
+    const played = service.play(SESSION)
     expect(service.state()).toBe("starting")
 
     gate.resolve()
@@ -239,11 +241,11 @@ describe("play, pause and stop", () => {
 
   test("a slow start warns after the notice delay", async () => {
     const { service, player, notices } = setup({ startingNoticeMs: 10 })
-    service.update([user("lee"), assistant(text("Hola."))])
+    service.update(SESSION, [user("lee"), assistant(text("Hola."))])
     const gate = Promise.withResolvers<void>()
     player.nextPlay = gate.promise
 
-    const played = service.play()
+    const played = service.play(SESSION)
     await Bun.sleep(50)
 
     expect(service.state()).toBe("starting")
@@ -260,9 +262,9 @@ describe("play, pause and stop", () => {
 
   test("a fast start does not warn", async () => {
     const { service, notices } = setup({ startingNoticeMs: 10 })
-    service.update([user("lee"), assistant(text("Hola."))])
+    service.update(SESSION, [user("lee"), assistant(text("Hola."))])
 
-    expect(await service.play()).toBe(true)
+    expect(await service.play(SESSION)).toBe(true)
     await Bun.sleep(50)
 
     expect(notices).toEqual([])
@@ -271,11 +273,11 @@ describe("play, pause and stop", () => {
 
   test("pause pauses, play resumes and stop resets", async () => {
     const { service, player } = setup()
-    service.update([user("lee"), assistant(text("Hola."))])
-    await service.play()
+    service.update(SESSION, [user("lee"), assistant(text("Hola."))])
+    await service.play(SESSION)
     expect(service.pause()).toBe(true)
     expect(service.state()).toBe("paused")
-    expect(await service.play()).toBe(true)
+    expect(await service.play(SESSION)).toBe(true)
     expect(service.state()).toBe("playing")
     expect(service.stop()).toBe(true)
     expect(service.state()).toBe("idle")
@@ -289,13 +291,13 @@ describe("play, pause and stop", () => {
 
   test("ended returns to idle and the next play restarts", async () => {
     const { service, player } = setup()
-    service.update([user("lee"), assistant(text("Hola."))])
-    await service.play()
+    service.update(SESSION, [user("lee"), assistant(text("Hola."))])
+    await service.play(SESSION)
 
     player.ended()
     expect(service.state()).toBe("idle")
 
-    expect(await service.play()).toBe(true)
+    expect(await service.play(SESSION)).toBe(true)
     expect(service.state()).toBe("playing")
     expect(player.orders).toEqual([
       { type: "play", text: "Hola.", rate: 4 },
@@ -305,54 +307,54 @@ describe("play, pause and stop", () => {
 
   test("a player failure stops playback, warns once and the next play works", async () => {
     const { service, player, notices } = setup()
-    service.update([user("lee"), assistant(text("Hola."))])
-    await service.play()
+    service.update(SESSION, [user("lee"), assistant(text("Hola."))])
+    await service.play(SESSION)
 
     player.fail("No se encontró la voz configurada.")
     expect(service.state()).toBe("idle")
     expect(notices).toEqual([{ variant: "error", message: "No se encontró la voz configurada." }])
 
-    expect(await service.play()).toBe(true)
+    expect(await service.play(SESSION)).toBe(true)
     expect(service.state()).toBe("playing")
   })
 
   test("a play order that cannot start warns and returns to idle", async () => {
     const { service, player, notices } = setup()
-    service.update([user("lee"), assistant(text("Hola."))])
+    service.update(SESSION, [user("lee"), assistant(text("Hola."))])
     player.nextPlay = Promise.reject(new Error("no se pudo lanzar pwsh"))
 
-    expect(await service.play()).toBe(false)
+    expect(await service.play(SESSION)).toBe(false)
     expect(service.state()).toBe("idle")
     expect(notices).toHaveLength(1)
     expect(notices[0].message).toContain("no se pudo lanzar pwsh")
   })
   test("a report that arrives while paused discards the paused session", async () => {
     const { service, player, notices } = setup()
-    service.update([user("primero"), assistant(text("Primero."))])
-    await service.play()
+    service.update(SESSION, [user("primero"), assistant(text("Primero."))])
+    await service.play(SESSION)
     service.pause()
 
-    service.update([user("segundo"), assistant(text("Segundo."))])
+    service.update(SESSION, [user("segundo"), assistant(text("Segundo."))])
     expect(service.state()).toBe("idle")
     expect(player.orders.at(-1)).toEqual({ type: "stop" })
     expect(notices).toEqual([])
 
-    expect(await service.play()).toBe(true)
+    expect(await service.play(SESSION)).toBe(true)
     expect(player.orders.at(-1)).toEqual({ type: "play", text: "Segundo.", rate: 4 })
   })
 
   test("a report that arrives while playing does not interrupt it", async () => {
     const { service, player } = setup()
-    service.update([user("primero"), assistant(text("Primero."))])
-    await service.play()
+    service.update(SESSION, [user("primero"), assistant(text("Primero."))])
+    await service.play(SESSION)
 
-    service.update([user("segundo"), assistant(text("Segundo."))])
+    service.update(SESSION, [user("segundo"), assistant(text("Segundo."))])
     expect(service.state()).toBe("playing")
     expect(player.orders).toEqual([{ type: "play", text: "Primero.", rate: 4 }])
 
     player.ended()
     expect(service.state()).toBe("idle")
-    expect(await service.play()).toBe(true)
+    expect(await service.play(SESSION)).toBe(true)
     expect(player.orders.at(-1)).toEqual({ type: "play", text: "Segundo.", rate: 4 })
   })
 
@@ -360,11 +362,11 @@ describe("play, pause and stop", () => {
 
   test("stop while starting cancels the pending play", async () => {
     const { service, player } = setup()
-    service.update([user("lee"), assistant(text("Hola."))])
+    service.update(SESSION, [user("lee"), assistant(text("Hola."))])
     const gate = Promise.withResolvers<void>()
     player.nextPlay = gate.promise
 
-    const played = service.play()
+    const played = service.play(SESSION)
     expect(service.state()).toBe("starting")
     expect(service.stop()).toBe(true)
     expect(service.state()).toBe("idle")
@@ -380,10 +382,10 @@ describe("play, pause and stop", () => {
 
   test("play after stop starts the report again", async () => {
     const { service, player } = setup()
-    service.update([user("lee"), assistant(text("Hola."))])
-    await service.play()
+    service.update(SESSION, [user("lee"), assistant(text("Hola."))])
+    await service.play(SESSION)
     service.stop()
-    expect(await service.play()).toBe(true)
+    expect(await service.play(SESSION)).toBe(true)
     expect(player.orders).toEqual([
       { type: "play", text: "Hola.", rate: 4 },
       { type: "stop" },
@@ -393,7 +395,7 @@ describe("play, pause and stop", () => {
 
   test("pause and stop do nothing while idle", () => {
     const { service, player } = setup()
-    service.update([user("lee"), assistant(text("Hola."))])
+    service.update(SESSION, [user("lee"), assistant(text("Hola."))])
     expect(service.pause()).toBe(false)
     expect(service.stop()).toBe(false)
     expect(player.orders).toEqual([])
@@ -401,16 +403,16 @@ describe("play, pause and stop", () => {
 
   test("play while playing does nothing", async () => {
     const { service, player } = setup()
-    service.update([user("lee"), assistant(text("Hola."))])
-    await service.play()
-    expect(await service.play()).toBe(false)
+    service.update(SESSION, [user("lee"), assistant(text("Hola."))])
+    await service.play(SESSION)
+    expect(await service.play(SESSION)).toBe(false)
     expect(player.orders).toHaveLength(1)
   })
 
   test("play without a report does nothing and stays silent", async () => {
     const { service, player, notices } = setup()
-    service.update([user("hola")])
-    expect(await service.play()).toBe(false)
+    service.update(SESSION, [user("hola")])
+    expect(await service.play(SESSION)).toBe(false)
     expect(player.orders).toEqual([])
     expect(notices).toEqual([])
     expect(service.state()).toBe("idle")
@@ -418,20 +420,137 @@ describe("play, pause and stop", () => {
 
   test("detecting a report does not auto-play it", () => {
     const { service, player } = setup()
-    service.update([user("lee"), assistant(text("Hola."))])
+    service.update(SESSION, [user("lee"), assistant(text("Hola."))])
     expect(player.orders).toEqual([])
     expect(service.state()).toBe("idle")
+  })
+})
+
+describe("multiple sessions", () => {
+  const alfa = [user("lee"), assistant(text("Alfa."))]
+  const beta = [user("lee"), assistant(text("Beta."))]
+
+  test("each session keeps its own report", async () => {
+    const { service, player } = setup()
+    service.update("a", alfa)
+    service.update("b", beta)
+    expect(service.report("a")).toBe("Alfa.")
+    expect(service.report("b")).toBe("Beta.")
+
+    expect(await service.play("a")).toBe(true)
+    expect(player.orders.at(-1)).toEqual({ type: "play", text: "Alfa.", rate: 4 })
+    service.stop()
+    expect(await service.play("b")).toBe(true)
+    expect(player.orders.at(-1)).toEqual({ type: "play", text: "Beta.", rate: 4 })
+  })
+
+  test("a turn from another session does not cut a pause", async () => {
+    const { service, player } = setup()
+    service.update("a", alfa)
+    await service.play("a")
+    service.pause()
+
+    service.update("b", beta)
+
+    expect(service.state()).toBe("paused")
+    expect(player.orders).toEqual([
+      { type: "play", text: "Alfa.", rate: 4 },
+      { type: "pause" },
+    ])
+    expect(await service.play("a")).toBe(true)
+    expect(player.orders.at(-1)).toEqual({ type: "resume" })
+  })
+
+  test("a turn from the paused session discards the pause", async () => {
+    const { service, player } = setup()
+    service.update("a", alfa)
+    await service.play("a")
+    service.pause()
+
+    service.update("a", beta)
+
+    expect(service.state()).toBe("idle")
+    expect(player.orders.at(-1)).toEqual({ type: "stop" })
+    expect(await service.play("a")).toBe(true)
+    expect(player.orders.at(-1)).toEqual({ type: "play", text: "Beta.", rate: 4 })
+  })
+
+  test("play on another session while paused switches playback", async () => {
+    const { service, player } = setup()
+    service.update("a", alfa)
+    await service.play("a")
+    service.pause()
+    service.update("b", beta)
+
+    expect(await service.play("b")).toBe(true)
+    expect(player.orders).toEqual([
+      { type: "play", text: "Alfa.", rate: 4 },
+      { type: "pause" },
+      { type: "stop" },
+      { type: "play", text: "Beta.", rate: 4 },
+    ])
+  })
+
+  test("play without a report for that session does not fall back", async () => {
+    const { service, player } = setup()
+    service.update("a", alfa)
+
+    expect(await service.play("b")).toBe(false)
+    expect(player.orders).toEqual([])
+    expect(service.state()).toBe("idle")
+  })
+
+  test("a turn from another session does not interrupt playback", async () => {
+    const { service, player } = setup()
+    service.update("a", alfa)
+    await service.play("a")
+
+    service.update("b", beta)
+
+    expect(service.state()).toBe("playing")
+    expect(player.orders).toEqual([{ type: "play", text: "Alfa.", rate: 4 }])
+  })
+
+  test("play on another session without a report keeps the pause", async () => {
+    const { service, player } = setup()
+    service.update("a", alfa)
+    await service.play("a")
+    service.pause()
+
+    expect(await service.play("b")).toBe(false)
+    expect(service.state()).toBe("paused")
+    expect(player.orders).toEqual([
+      { type: "play", text: "Alfa.", rate: 4 },
+      { type: "pause" },
+    ])
+  })
+
+  test("play on another session with a code-only report keeps the pause", async () => {
+    const { service, player, notices } = setup()
+    service.update("a", alfa)
+    await service.play("a")
+    service.pause()
+    service.update("b", [user("lee"), assistant(text("```ts\nconst x = 1\n```"))])
+
+    expect(await service.play("b")).toBe(false)
+    expect(service.state()).toBe("paused")
+    expect(player.orders).toEqual([
+      { type: "play", text: "Alfa.", rate: 4 },
+      { type: "pause" },
+    ])
+    expect(notices).toHaveLength(1)
+    expect(notices[0].message).toContain("solo código")
   })
 })
 
 describe("state subscription", () => {
   test("a subscriber is notified on every state change", async () => {
     const { service } = setup()
-    service.update([user("lee"), assistant(text("Hola."))])
+    service.update(SESSION, [user("lee"), assistant(text("Hola."))])
     const states: TtsState[] = []
     service.subscribe((state) => states.push(state))
 
-    await service.play()
+    await service.play(SESSION)
     service.pause()
     service.stop()
 
@@ -440,11 +559,11 @@ describe("state subscription", () => {
 
   test("unsubscribing stops the notifications", async () => {
     const { service } = setup()
-    service.update([user("lee"), assistant(text("Hola."))])
+    service.update(SESSION, [user("lee"), assistant(text("Hola."))])
     const states: TtsState[] = []
     const off = service.subscribe((state) => states.push(state))
 
-    await service.play()
+    await service.play(SESSION)
     off()
     service.pause()
 
@@ -462,8 +581,8 @@ describe("rate", () => {
   for (const { multiplier, engineRate } of cases) {
     test(`rate ${multiplier} is applied as engine rate ${engineRate}`, async () => {
       const { service, player } = setup({ rate: multiplier })
-      service.update([user("lee"), assistant(text("Hola."))])
-      expect(await service.play()).toBe(true)
+      service.update(SESSION, [user("lee"), assistant(text("Hola."))])
+      expect(await service.play(SESSION)).toBe(true)
       expect(player.orders).toEqual([{ type: "play", text: "Hola.", rate: engineRate }])
     })
   }
@@ -524,9 +643,9 @@ function googleSetup(options: { rate?: number; synthesize?: (text: string) => Pr
 describe("google engine", () => {
   test("plays every fragment in order and prefetches the next", async () => {
     const { service, player, requests, dir } = googleSetup()
-    service.update([user("lee"), assistant(text(report))])
+    service.update(SESSION, [user("lee"), assistant(text(report))])
 
-    expect(await service.play()).toBe(true)
+    expect(await service.play(SESSION)).toBe(true)
     expect(service.state()).toBe("playing")
     await settle()
 
@@ -559,27 +678,27 @@ describe("google engine", () => {
 
   test("applies the shared rate to Google playback", async () => {
     const { service, player } = googleSetup({ rate: 0.75 })
-    service.update([user("lee"), assistant(text(first))])
-    expect(await service.play()).toBe(true)
+    service.update(SESSION, [user("lee"), assistant(text(first))])
+    expect(await service.play(SESSION)).toBe(true)
     expect(fileOrders(player)[0].rate).toBe(0.75)
   })
 
   test("caps the configured rate for Google playback", async () => {
     const { service, player } = googleSetup({ rate: 3 })
-    service.update([user("lee"), assistant(text(first))])
-    expect(await service.play()).toBe(true)
+    service.update(SESSION, [user("lee"), assistant(text(first))])
+    expect(await service.play(SESSION)).toBe(true)
     expect(fileOrders(player)[0].rate).toBe(2)
   })
 
   test("pause and resume keep the fragment and then continue", async () => {
     const { service, player, requests } = googleSetup()
-    service.update([user("lee"), assistant(text(`${first} ${second}`))])
-    await service.play()
+    service.update(SESSION, [user("lee"), assistant(text(`${first} ${second}`))])
+    await service.play(SESSION)
     await settle()
 
     expect(service.pause()).toBe(true)
     expect(player.orders.at(-1)).toEqual({ type: "pause" })
-    expect(await service.play()).toBe(true)
+    expect(await service.play(SESSION)).toBe(true)
     expect(player.orders.at(-1)).toEqual({ type: "resume" })
     expect(requests).toEqual([first, second])
     expect(fileOrders(player)).toHaveLength(1)
@@ -591,8 +710,8 @@ describe("google engine", () => {
 
   test("stop between fragments stops playback and removes the temporaries", async () => {
     const { service, player, dir } = googleSetup()
-    service.update([user("lee"), assistant(text(report))])
-    await service.play()
+    service.update(SESSION, [user("lee"), assistant(text(report))])
+    await service.play(SESSION)
     await settle()
     expect(filesIn(dir).length).toBeGreaterThan(0)
 
@@ -613,9 +732,9 @@ describe("google engine", () => {
         return encode(value)
       },
     })
-    service.update([user("lee"), assistant(text(report))])
+    service.update(SESSION, [user("lee"), assistant(text(report))])
 
-    expect(await service.play()).toBe(true)
+    expect(await service.play(SESSION)).toBe(true)
     await settle()
 
     expect(service.state()).toBe("idle")
@@ -632,9 +751,9 @@ describe("google engine", () => {
   test("a fragment that cannot start warns and returns to idle", async () => {
     const { service, player, notices, dir } = googleSetup()
     player.nextFilePlay = Promise.reject(new Error("no se pudo abrir el MP3"))
-    service.update([user("lee"), assistant(text(first))])
+    service.update(SESSION, [user("lee"), assistant(text(first))])
 
-    expect(await service.play()).toBe(false)
+    expect(await service.play(SESSION)).toBe(false)
     expect(service.state()).toBe("idle")
     expect(notices).toEqual(["no se pudo abrir el MP3"])
     expect(filesIn(dir)).toEqual([])
@@ -642,8 +761,8 @@ describe("google engine", () => {
 
   test("dispose removes the temporary files", async () => {
     const { service, dir } = googleSetup()
-    service.update([user("lee"), assistant(text(report))])
-    await service.play()
+    service.update(SESSION, [user("lee"), assistant(text(report))])
+    await service.play(SESSION)
     await settle()
     expect(filesIn(dir).length).toBeGreaterThan(0)
 
@@ -653,13 +772,13 @@ describe("google engine", () => {
   })
   test("a new report while paused removes the paused fragments", async () => {
     const { service, player, dir } = googleSetup()
-    service.update([user("lee"), assistant(text(report))])
-    await service.play()
+    service.update(SESSION, [user("lee"), assistant(text(report))])
+    await service.play(SESSION)
     await settle()
     expect(filesIn(dir).length).toBeGreaterThan(0)
 
     service.pause()
-    service.update([user("nuevo"), assistant(text(first))])
+    service.update(SESSION, [user("nuevo"), assistant(text(first))])
 
     expect(service.state()).toBe("idle")
     expect(player.orders.at(-1)).toEqual({ type: "stop" })

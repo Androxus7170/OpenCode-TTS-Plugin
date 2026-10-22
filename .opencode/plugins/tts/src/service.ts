@@ -50,7 +50,8 @@ export function createTtsService({
 }: TtsServiceOptions) {
   const engineRate = toSpeechRate(rate)
   const playbackRate = toPlaybackRate(rate)
-  let report: string | undefined
+  const reports = new Map<string, string | undefined>()
+  let playbackSessionID: string | undefined
   let state: TtsState = "idle"
   let generation = 0
   let session: GoogleSession | undefined
@@ -83,6 +84,7 @@ export function createTtsService({
 
   const resetPlayback = () => {
     generation += 1
+    playbackSessionID = undefined
     const current = session
     session = undefined
     player.stop()
@@ -98,6 +100,7 @@ export function createTtsService({
   const finish = (current: GoogleSession) => {
     if (session !== current) return
     session = undefined
+    playbackSessionID = undefined
     generation += 1
     setState("idle")
     clean(current)
@@ -186,6 +189,7 @@ export function createTtsService({
       return
     }
     generation += 1
+    playbackSessionID = undefined
     setState("idle")
   })
   player.onError(fail)
@@ -197,11 +201,11 @@ export function createTtsService({
   }
 
   return {
-    update(messages: readonly Message[]) {
-      report = selectReport(messages)
-      if (state === "paused") resetPlayback()
+    update(sessionID: string, messages: readonly Message[]) {
+      reports.set(sessionID, selectReport(messages))
+      if (state === "paused" && playbackSessionID === sessionID) resetPlayback()
     },
-    report: () => report,
+    report: (sessionID: string) => reports.get(sessionID),
     state: () => state,
     subscribe(listener: (state: TtsState) => void) {
       listeners.add(listener)
@@ -209,19 +213,22 @@ export function createTtsService({
         listeners.delete(listener)
       }
     },
-    async play() {
+    async play(sessionID: string) {
       if (state === "playing" || state === "starting") return false
-      if (state === "paused") {
+      if (state === "paused" && playbackSessionID === sessionID) {
         player.resume()
         setState("playing")
         return true
       }
+      const report = reports.get(sessionID)
       if (report === undefined) return false
       const text = flattenMarkdown(report)
       if (!text) {
         notify?.({ variant: "warning", message: "El informe no tiene texto para leer (solo código)." })
         return false
       }
+      if (state === "paused") resetPlayback()
+      playbackSessionID = sessionID
       if (engine === "google") return playGoogle(text)
 
       const token = (generation += 1)
