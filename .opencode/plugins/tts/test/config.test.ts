@@ -32,8 +32,8 @@ describe("config loading", () => {
     expect(found).toBe(false)
     expect(warnings).toEqual([])
     expect(config).toEqual({
-      engine: "sapi",
-      rate: DEFAULT_RATE,
+      engine: "google",
+      rate: 2,
       language: systemLanguage(),
       languageExplicit: false,
       voice: undefined,
@@ -123,13 +123,13 @@ describe("config loading", () => {
     const { config, warnings } = loadTtsConfig({}, path)
 
     expect(warnings).toEqual([
-      'engine inválido; se usa "sapi".',
+      'engine inválido; se usa "google".',
       `rate inválido; se usa ${DEFAULT_RATE}.`,
       `language inválido; se usa ${systemLanguage()}.`,
       "voice inválido; se usa la voz del sistema.",
     ])
     expect(config).toEqual({
-      engine: "sapi",
+      engine: "google",
       rate: DEFAULT_RATE,
       language: systemLanguage(),
       languageExplicit: false,

@@ -102,13 +102,13 @@ export function loadTtsConfig(
     return undefined
   }
 
-  let engine: TtsEngine = "sapi"
+  let engine: TtsEngine = "google"
   const engineValue = pick("engine")
   if (engineValue !== undefined) {
     if (engineValue === "sapi" || engineValue === "google") {
       engine = engineValue
     } else {
-      warnings.push('engine inválido; se usa "sapi".')
+      warnings.push('engine inválido; se usa "google".')
     }
   }
 

@@ -66,7 +66,9 @@ function setup(options: { rate?: number; startingNoticeMs?: number } = {}) {
   const service = createTtsService({
     player,
     notify: (notice) => notices.push(notice),
-    rate: options.rate,
+    // Exercise the SAPI path at the measured 1.5× anchor; config tests cover the product defaults.
+    engine: "sapi",
+    rate: options.rate ?? 1.5,
     startingNoticeMs: options.startingNoticeMs,
   })
   return { service, player, notices }
@@ -651,7 +653,7 @@ describe("google engine", () => {
 
     expect(requests).toEqual([first, second])
     expect(fileOrders(player)).toHaveLength(1)
-    expect(fileOrders(player)[0].rate).toBe(1.5)
+    expect(fileOrders(player)[0].rate).toBe(2)
     expect(readFileSync(fileOrders(player)[0].file, "utf8")).toBe(first)
     expect(filesIn(dir)).toHaveLength(2)
 

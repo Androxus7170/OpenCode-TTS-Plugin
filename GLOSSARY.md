@@ -41,7 +41,7 @@ El que sintetiza con el servicio de Google Translate.
 _Avoid_: motor online, Google Cloud
 
 **Rate**:
-El multiplicador de velocidad de reproducción, único y compartido por ambos motores. Por defecto 1.5.
+El multiplicador de velocidad de reproducción, único y compartido por ambos motores. Por defecto 2.
 _Avoid_: velocidad, speed, tempo
 
 **Reproductor**:

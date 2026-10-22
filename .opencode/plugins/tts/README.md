@@ -2,9 +2,9 @@
 
 Lee en voz alta el **informe** del último turno en la TUI de opencode. Windows únicamente.
 
-- Motor offline por defecto con las voces SAPI instaladas, sin red ni binarios externos.
-- Motor Google opcional para idiomas o timbres que el sistema no cubre.
-- Un único rate, 1.5 por defecto, compartido por ambos motores; Google se limita a 2.0×.
+- Motor Google por defecto; requiere red y usa un endpoint no oficial (ver Límites).
+- Motor SAPI offline opcional con las voces instaladas, sin red ni binarios externos.
+- Un único rate, 2 por defecto, compartido por ambos motores; Google se limita a 2.0×.
 - Controles en la barra de estado y comandos slash de respaldo.
 - Sin auto-play: el informe solo suena al pulsar play.
 
@@ -20,7 +20,7 @@ Para pasar opciones, declara el mismo directorio en `opencode.json(c)`:
   "plugins": [
     {
       "package": "./.opencode/plugins/tts",
-      "options": { "engine": "sapi", "rate": 1.5 }
+      "options": { "engine": "google", "rate": 2 }
     }
   ]
 }
@@ -48,7 +48,7 @@ y decláralo en `opencode.json(c)`:
   "plugins": [
     {
       "package": "opencode-tts-plugin",
-      "options": { "engine": "sapi", "rate": 1.5 }
+      "options": { "engine": "google", "rate": 2 }
     }
   ]
 }
@@ -63,10 +63,9 @@ Además de `opencode.json`, el plugin lee un archivo de configuración. Busca pr
 
 ```json
 {
-  "engine": "sapi",
+  "engine": "google",
   "rate": 2,
-  "language": "es",
-  "voice": "Helena"
+  "language": "es"
 }
 ```
 
@@ -80,8 +79,8 @@ Las opciones también van en la entrada del plugin dentro de `plugins`:
 
 | Opción | Valores | Defecto | Descripción |
 | --- | --- | --- | --- |
-| `engine` | `sapi` \| `google` | `sapi` | Motor de voz. |
-| `rate` | `0.75`–`3.0` | `1.5` | Multiplicador de velocidad; Google se limita a `2.0`. |
+| `engine` | `sapi` \| `google` | `google` | Motor de voz. |
+| `rate` | `0.75`–`3.0` | `2` | Multiplicador de velocidad; Google se limita a `2.0`. |
 | `voice` | nombre exacto o subcadena única | vacío | Voz SAPI, sin distinguir mayúsculas. Vacío usa la voz del sistema o, si hay `language`, la primera voz de ese idioma. |
 | `language` | subtag primario, p. ej. `es` | idioma del sistema (subtag primario; Google rechaza `es-ES`) | Idioma del motor Google; en SAPI selecciona la primera voz de ese idioma cuando `voice` está vacío. |
 
@@ -146,8 +145,8 @@ Un informe nuevo que llega mientras suena no interrumpe la lectura; queda listo 
 ## Límites
 
 - **Solo Windows.** Usa PowerShell 7 y, si no está, Windows PowerShell 5.1. No hay soporte para Linux ni macOS.
-- **Motor Google no oficial.** Usa el endpoint `batchexecute` de Google Translate, que no es una API pública: `robots.txt` lo desdispone y los términos de servicio prohíben el acceso automatizado. Puede cambiar, limitar o dejar de funcionar sin aviso. El motor offline es el defecto.
-- **Tono a 1.5×.** El motor Google acelera con `MediaPlayer`, que sube el tono; no hay rate nativo ni ffmpeg instalado.
+- **Motor Google no oficial.** Usa el endpoint `batchexecute` de Google Translate, que no es una API pública: `robots.txt` lo desdispone y los términos de servicio prohíben el acceso automatizado. Puede cambiar, limitar o dejar de funcionar sin aviso. El motor Google es el defecto; el SAPI offline se activa con `engine: "sapi"` y no depende de la red.
+- **Tono a 2× por defecto.** El motor Google acelera con `MediaPlayer`, que sube el tono; no hay rate nativo ni ffmpeg instalado.
 - **Fragmentos cortos.** Los fragmentos de menos de 2 s se reproducen a 1× aunque el rate configurado sea distinto de 1×; así la corrección de arranque de Google no se come el audio.
 - **Voces SAPI clásicas.** Solo aparecen las voces SAPI instaladas. Las voces naturales de Windows 11 necesitan NaturalVoiceSAPIAdapter para exponerse como SAPI.
 - **Clic no documentado.** El ratón en slots no forma parte de la API documentada de plugins; si el clic no funciona, usa los comandos slash.

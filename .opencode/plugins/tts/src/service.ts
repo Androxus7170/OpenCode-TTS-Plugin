@@ -42,7 +42,7 @@ export function createTtsService({
   player,
   notify,
   rate = DEFAULT_RATE,
-  engine = "sapi",
+  engine = "google",
   language,
   synthesize = (text) => synthesizeGoogle(text, { language }),
   tempDir = join(tmpdir(), "opencode-tts"),
