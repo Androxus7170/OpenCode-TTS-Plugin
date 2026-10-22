@@ -38,6 +38,7 @@ export default Plugin.define({
 
     const refreshes = new Map<string, Promise<void>>()
     const revisions = new Map<string, number>()
+    const applied = new Map<string, number>()
 
     const refresh = (sessionID: string) => {
       const revision = (revisions.get(sessionID) ?? 0) + 1
@@ -46,8 +47,10 @@ export default Plugin.define({
       const promise: Promise<void> = context.data.session.message
         .sync(sessionID)
         .then(() => {
-          if (revisions.get(sessionID) !== revision) return
+          // Only the newest successful refresh may write.
+          if (revision <= (applied.get(sessionID) ?? 0)) return
           service.update(sessionID, context.data.session.message.list(sessionID))
+          applied.set(sessionID, revision)
         })
         .catch(() => {})
         .finally(() => {
@@ -73,8 +76,11 @@ export default Plugin.define({
       const sessionID = activeSessionID()
       if (sessionID === undefined) return
 
-      const pending = refreshes.get(sessionID)
-      if (pending) await pending
+      let pending = refreshes.get(sessionID)
+      while (pending) {
+        await pending
+        pending = refreshes.get(sessionID)
+      }
 
       if (service.report(sessionID) === undefined) await refresh(sessionID)
 

@@ -127,7 +127,7 @@ Con `rate: 3.0` el SAPI clásico puede llegar hasta ~3× según la voz, pero el 
 
 En la barra de estado del prompt:
 
-- `[ ▷ Play ]` reproduce el informe, o reanuda si está pausado.
+- `[ ▷ Play ]` reproduce el informe de la sesión activa de esta terminal, o reanuda si está pausado.
 - `[ ∥ Pausa ]` pausa mientras suena.
 - `[ … ]` aparece mientras arranca la reproducción; si sigue así a los 2 s, se avisa.
 - `[ ■ Stop ]` detiene y reinicia la lectura desde el principio.
@@ -141,7 +141,7 @@ Los mismos controles están disponibles como comandos slash, el respaldo cuando 
 - `/tts-stop`: detiene.
 - `/tts-voices`: lista las voces instaladas y las guarda en `%TEMP%\opencode-tts-voices.txt`.
 
-Un informe nuevo que llega mientras suena no interrumpe la lectura; queda listo para el siguiente play. Si llega en pausa, la sesión pausada se descarta y el plugin vuelve a idle.
+Un informe nuevo que llega mientras suena no interrumpe la lectura; queda listo para el siguiente play. Si llega en pausa para la misma sesión, esa sesión pausada se descarta y el plugin vuelve a idle; un turno de otra sesión no interrumpe la pausa.
 
 ## Límites
 
