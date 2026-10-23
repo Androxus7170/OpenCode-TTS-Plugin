@@ -31,6 +31,13 @@ class FakePlayer implements Player {
     return this.nextFilePlay
   }
 
+  preloadError: Error | undefined
+
+  preloadFile(file: string) {
+    this.orders.push({ type: "preload", file })
+    if (this.preloadError) throw this.preloadError
+  }
+
   pause() {
     this.orders.push({ type: "pause" })
   }
@@ -676,6 +683,45 @@ describe("google engine", () => {
     expect(requests).toEqual([first, second, third])
     for (const fragment of requests) expect(fragment.length).toBeLessThanOrEqual(180)
     expect(requests.join(" ")).toBe(report)
+  })
+
+  test("preloads the next fragment before its play order", async () => {
+    const { service, player } = googleSetup()
+    service.update(SESSION, [user("lee"), assistant(text(`${first} ${second}`))])
+
+    expect(await service.play(SESSION)).toBe(true)
+    await settle()
+
+    expect(player.orders.map((order) => order.type)).toEqual(["play-file", "preload"])
+    const preload = player.orders[1]
+    if (preload.type !== "preload") throw new Error("expected a preload order")
+    expect(preload.file.endsWith("1.mp3")).toBe(true)
+    expect(readFileSync(preload.file, "utf8")).toBe(second)
+
+    player.ended()
+    await settle()
+
+    expect(player.orders.map((order) => order.type)).toEqual(["play-file", "preload", "play-file"])
+    expect(fileOrders(player)[1].file).toBe(preload.file)
+  })
+
+  test("a preload failure is silent and playback continues", async () => {
+    const { service, player, notices } = googleSetup()
+    player.preloadError = new Error("no se pudo precargar")
+    service.update(SESSION, [user("lee"), assistant(text(`${first} ${second}`))])
+
+    expect(await service.play(SESSION)).toBe(true)
+    await settle()
+    expect(service.state()).toBe("playing")
+    expect(notices).toEqual([])
+
+    player.ended()
+    await settle()
+
+    expect(notices).toEqual([])
+    expect(service.state()).toBe("playing")
+    expect(fileOrders(player)).toHaveLength(2)
+    expect(readFileSync(fileOrders(player)[1].file, "utf8")).toBe(second)
   })
 
   test("applies the shared rate to Google playback", async () => {

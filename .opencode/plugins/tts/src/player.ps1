@@ -18,6 +18,8 @@ Add-Type -AssemblyName PresentationCore
 $media = [System.Windows.Media.MediaPlayer]::new()
 $currentId = $null
 $mediaId = $null
+$preloadMedia = $null
+$preloadFile = $null
 
 # One entry per enabled voice: a duplicated name would make an exact match ambiguous.
 function Get-EnabledVoices {
@@ -62,6 +64,11 @@ while ($true) {
                             $media.Close()
                             $mediaId = $null
                         }
+                        if ($null -ne $preloadMedia) {
+                            $preloadMedia.Close()
+                            $preloadMedia = $null
+                        }
+                        $preloadFile = $null
 
                         # Exact name wins; a unique substring is a convenience, several matches are an error.
                         $voices = @(Get-EnabledVoices)
@@ -110,6 +117,33 @@ while ($true) {
                         $currentId = $id
                         Emit ([ordered]@{ type = 'started'; id = $id })
                     }
+                    'preload' {
+                        $file = [string]$order.file
+                        if ($file -ne '') {
+                            # A preload only warms a file: any failure stays silent and play opens it again.
+                            try {
+                                if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+                                    if ($null -ne $preloadMedia) {
+                                        $preloadMedia.Close()
+                                        $preloadMedia = $null
+                                    }
+                                    $preloadFile = $null
+                                } else {
+                                    if ($null -eq $preloadMedia) { $preloadMedia = [System.Windows.Media.MediaPlayer]::new() }
+                                    $preloadMedia.Close()
+                                    $preloadMedia.SpeedRatio = 1
+                                    $preloadMedia.Open([Uri]::new($file))
+                                    $preloadFile = $file
+                                }
+                            } catch {
+                                if ($null -ne $preloadMedia) {
+                                    try { $preloadMedia.Close() } catch {}
+                                    $preloadMedia = $null
+                                }
+                                $preloadFile = $null
+                            }
+                        }
+                    }
                     'play' {
                         $file = [string]$order.file
                         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "No se encontró el archivo '$file'." }
@@ -125,10 +159,26 @@ while ($true) {
                             $mediaId = $null
                         }
 
+                        $usePreload = $null -ne $preloadMedia -and $preloadFile -ieq $file
+                        if ($usePreload) {
+                            $spare = $media
+                            $media = $preloadMedia
+                            $preloadMedia = $spare
+                            $preloadFile = $null
+                        } else {
+                            if ($null -ne $preloadMedia) {
+                                $preloadMedia.Close()
+                                $preloadMedia = $null
+                            }
+                            $preloadFile = $null
+                        }
+
                         try {
-                            # A rate set after Play cuts the first words of every fragment.
-                            $media.SpeedRatio = 1
-                            $media.Open([Uri]::new($file))
+                            if (-not $usePreload) {
+                                # A rate set after Play cuts the first words of every fragment.
+                                $media.SpeedRatio = 1
+                                $media.Open([Uri]::new($file))
+                            }
                             $watch = [Diagnostics.Stopwatch]::StartNew()
                             while (-not $media.NaturalDuration.HasTimeSpan -and $watch.ElapsedMilliseconds -lt 2000) {
                                 Start-Sleep -Milliseconds 10
@@ -181,6 +231,11 @@ while ($true) {
                             $media.Close()
                             $mediaId = $null
                         }
+                        if ($null -ne $preloadMedia) {
+                            $preloadMedia.Close()
+                            $preloadMedia = $null
+                        }
+                        $preloadFile = $null
                     }
                     default { throw "Orden desconocida: $($order.type)" }
                 }
@@ -214,4 +269,5 @@ while ($true) {
 try { $synth.SpeakAsyncCancelAll() } catch {}
 $synth.Dispose()
 $media.Close()
+if ($null -ne $preloadMedia) { try { $preloadMedia.Close() } catch {} }
 $reader.Dispose()

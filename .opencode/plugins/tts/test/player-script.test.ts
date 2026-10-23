@@ -156,6 +156,94 @@ describe.skipIf(!windows || !binary)("player.ps1", () => {
   )
 
   test(
+    "starts a preloaded file without waiting for its duration",
+    async () => {
+      const tag = `${process.pid}-${Date.now()}`
+      const fileA = join(tmpdir(), `opencode-tts-preload-a-${tag}.wav`)
+      const fileB = join(tmpdir(), `opencode-tts-preload-b-${tag}.wav`)
+      writeFileSync(fileA, silentWav(2.2))
+      writeFileSync(fileB, silentWav(2.2))
+      const worker = startWorker()
+      try {
+        await worker.send({ id: 1, type: "play", file: fileA, rate: 1 })
+        await worker.next((event) => event.type === "started" && event.id === 1)
+        await worker.send({ type: "preload", file: fileB })
+        await Bun.sleep(500)
+
+        const requested = Date.now()
+        await worker.send({ id: 2, type: "play", file: fileB, rate: 1 })
+        await worker.next((event) => event.type === "started" && event.id === 2)
+        // Opening the file and learning its duration takes ~300 ms; the swap must skip that.
+        expect(Date.now() - requested).toBeLessThan(150)
+
+        // The swapped player must still play the whole 2.2 s file from the start.
+        await worker.next((event) => event.type === "ended" && event.id === 2)
+        expect(Date.now() - requested).toBeGreaterThan(2000)
+      } finally {
+        await worker.close()
+        rmSync(fileA, { force: true })
+        rmSync(fileB, { force: true })
+      }
+    },
+    { timeout: 30_000 },
+  )
+
+  test(
+    "ignores a preload of a missing file",
+    async () => {
+      const file = join(tmpdir(), `opencode-tts-preload-missing-${process.pid}-${Date.now()}.wav`)
+      const worker = startWorker()
+      try {
+        await worker.send({ id: 1, type: "preload", file })
+        await Bun.sleep(300)
+        expect(worker.events).toEqual([])
+
+        writeFileSync(file, silentWav(1))
+        await worker.send({ id: 2, type: "play", file, rate: 1 })
+        await worker.next((event) => event.type === "started" && event.id === 2)
+        await worker.next((event) => event.type === "ended" && event.id === 2)
+        expect(worker.events.some((event) => event.type === "error")).toBe(false)
+      } finally {
+        await worker.close()
+        rmSync(file, { force: true })
+      }
+    },
+    { timeout: 20_000 },
+  )
+
+  test(
+    "closes an open preload on stop and keeps serving",
+    async () => {
+      const tag = `${process.pid}-${Date.now()}`
+      const fileA = join(tmpdir(), `opencode-tts-preload-stop-a-${tag}.wav`)
+      const fileB = join(tmpdir(), `opencode-tts-preload-stop-b-${tag}.wav`)
+      writeFileSync(fileA, silentWav(2.2))
+      writeFileSync(fileB, silentWav(2.2))
+      const worker = startWorker()
+      try {
+        await worker.send({ id: 1, type: "play", file: fileA, rate: 1 })
+        await worker.next((event) => event.type === "started" && event.id === 1)
+        await worker.send({ type: "preload", file: fileB })
+        await Bun.sleep(300)
+
+        await worker.send({ type: "stop" })
+        await Bun.sleep(300)
+        expect(worker.events.some((event) => event.type === "ended" || event.type === "error")).toBe(false)
+
+        await worker.send({ id: 2, type: "play", file: fileB, rate: 1 })
+        await worker.next((event) => event.type === "started" && event.id === 2)
+        await worker.next((event) => event.type === "ended" && event.id === 2)
+        expect(worker.events.some((event) => event.type === "error")).toBe(false)
+      } finally {
+        await worker.close()
+        rmSync(fileA, { force: true })
+        rmSync(fileB, { force: true })
+      }
+    },
+    { timeout: 30_000 },
+  )
+
+  test(
     "plays a file at 2x",
     async () => {
       const file = join(tmpdir(), `opencode-tts-double-${process.pid}-${Date.now()}.wav`)

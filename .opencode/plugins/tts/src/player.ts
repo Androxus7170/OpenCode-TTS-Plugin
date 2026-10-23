@@ -7,6 +7,7 @@ export type VoiceInfo = { readonly name: string; readonly culture?: string }
 export type PlayerOrder =
   | { readonly type: "play"; readonly text: string; readonly rate: number }
   | { readonly type: "play-file"; readonly file: string; readonly rate: number }
+  | { readonly type: "preload"; readonly file: string }
   | { readonly type: "pause" }
   | { readonly type: "resume" }
   | { readonly type: "stop" }
@@ -15,13 +16,17 @@ type WorkerOrder =
   | { readonly type: "speak"; readonly text: string; readonly rate: number; readonly voice?: string; readonly language?: string }
   | { readonly type: "play"; readonly file: string; readonly rate: number }
 
-type WorkerCommand = { readonly type: "pause" | "resume" | "stop" }
+type WorkerCommand =
+  | { readonly type: "pause" | "resume" | "stop" }
+  | { readonly type: "preload"; readonly file: string }
 
 export interface Player {
   /** Speaks the text and resolves once the engine accepted the order. */
   play(text: string, rate: number): Promise<void>
   /** Plays an audio file and resolves once the engine accepted the order. */
   playFile(file: string, rate: number): Promise<void>
+  /** Warms the next file in the worker; failures are silent and fall back to opening it on play. */
+  preloadFile(file: string): void
   pause(): void
   resume(): void
   stop(): void
@@ -91,6 +96,12 @@ export class PowerShellPlayer implements Player {
 
   async playFile(file: string, rate: number): Promise<void> {
     return this.#start({ type: "play", file, rate })
+  }
+
+  preloadFile(file: string) {
+    try {
+      this.#send({ type: "preload", file })
+    } catch {}
   }
 
   async listVoices(): Promise<readonly VoiceInfo[]> {

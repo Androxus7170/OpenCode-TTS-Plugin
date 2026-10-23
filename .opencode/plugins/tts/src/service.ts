@@ -122,10 +122,20 @@ export function createTtsService({
 
   const prefetch = (current: GoogleSession, index: number) => {
     if (index >= current.fragments.length) return
-    current.next = load(current, index).catch((error: unknown) => {
-      if (current.token === generation) fail(errorMessage(error))
-      return undefined
-    })
+    current.next = load(current, index)
+      .then((file) => {
+        // A preload is an optimization: its failure must not end the session.
+        if (file !== undefined && current.token === generation) {
+          try {
+            player.preloadFile(file)
+          } catch {}
+        }
+        return file
+      })
+      .catch((error: unknown) => {
+        if (current.token === generation) fail(errorMessage(error))
+        return undefined
+      })
   }
 
   const advance = async (current: GoogleSession) => {
