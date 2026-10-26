@@ -42,11 +42,11 @@ describe.skipIf(!windows || !binary)("worker crash", () => {
       })
 
       try {
-        service.update([
+        service.update("ses_crash", [
           { type: "user" },
           { type: "assistant", content: [{ type: "text", text: "Hola." }] },
         ])
-        expect(await service.play()).toBe(true)
+        expect(await service.play("ses_crash")).toBe(true)
         const first = player.pid
         expect(first).toBeGreaterThan(0)
 
@@ -54,7 +54,7 @@ describe.skipIf(!windows || !binary)("worker crash", () => {
         await waitFor(() => service.state() === "idle")
         expect(notices).toHaveLength(1)
 
-        expect(await service.play()).toBe(true)
+        expect(await service.play("ses_crash")).toBe(true)
         expect(service.state()).toBe("playing")
         expect(player.pid).toBeGreaterThan(0)
         expect(player.pid).not.toBe(first)

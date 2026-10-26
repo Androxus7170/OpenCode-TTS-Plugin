@@ -42,7 +42,7 @@ export function createTtsService({
   player,
   notify,
   rate = DEFAULT_RATE,
-  engine = "sapi",
+  engine = "google",
   language,
   synthesize = (text) => synthesizeGoogle(text, { language }),
   tempDir = join(tmpdir(), "opencode-tts"),
@@ -50,17 +50,22 @@ export function createTtsService({
 }: TtsServiceOptions) {
   const engineRate = toSpeechRate(rate)
   const playbackRate = toPlaybackRate(rate)
-  let report: string | undefined
+  const reports = new Map<string, string | undefined>()
+  let playbackSessionID: string | undefined
   let state: TtsState = "idle"
   let generation = 0
   let session: GoogleSession | undefined
   let startingTimer: ReturnType<typeof setTimeout> | undefined
 
   // Windows may still hold the last fragment open; cleanup must never break a state change.
-  const clean = (current: GoogleSession) => {
+  const clean = (current: GoogleSession, attempt = 0) => {
     try {
       rmSync(current.dir, { recursive: true, force: true })
-    } catch {}
+    } catch {
+      // The worker closes its handles when it processes 'stop' (20 ms poll, up to ~2 s inside the play block): retry without blocking the TUI.
+      const delay = [50, 100, 200, 400, 800, 1600][attempt]
+      if (delay !== undefined) setTimeout(() => clean(current, attempt + 1), delay)
+    }
   }
 
   const listeners = new Set<(state: TtsState) => void>()
@@ -83,6 +88,7 @@ export function createTtsService({
 
   const resetPlayback = () => {
     generation += 1
+    playbackSessionID = undefined
     const current = session
     session = undefined
     player.stop()
@@ -98,6 +104,7 @@ export function createTtsService({
   const finish = (current: GoogleSession) => {
     if (session !== current) return
     session = undefined
+    playbackSessionID = undefined
     generation += 1
     setState("idle")
     clean(current)
@@ -119,10 +126,20 @@ export function createTtsService({
 
   const prefetch = (current: GoogleSession, index: number) => {
     if (index >= current.fragments.length) return
-    current.next = load(current, index).catch((error: unknown) => {
-      if (current.token === generation) fail(errorMessage(error))
-      return undefined
-    })
+    current.next = load(current, index)
+      .then((file) => {
+        // A preload is an optimization: its failure must not end the session.
+        if (file !== undefined && current.token === generation) {
+          try {
+            player.preloadFile(file)
+          } catch {}
+        }
+        return file
+      })
+      .catch((error: unknown) => {
+        if (current.token === generation) fail(errorMessage(error))
+        return undefined
+      })
   }
 
   const advance = async (current: GoogleSession) => {
@@ -186,6 +203,7 @@ export function createTtsService({
       return
     }
     generation += 1
+    playbackSessionID = undefined
     setState("idle")
   })
   player.onError(fail)
@@ -197,11 +215,13 @@ export function createTtsService({
   }
 
   return {
-    update(messages: readonly Message[]) {
-      report = selectReport(messages)
-      if (state === "paused") resetPlayback()
+    update(sessionID: string, messages: readonly Message[]) {
+      const report = selectReport(messages)
+      if (report === undefined) reports.delete(sessionID)
+      else reports.set(sessionID, report)
+      if (state === "paused" && playbackSessionID === sessionID) resetPlayback()
     },
-    report: () => report,
+    report: (sessionID: string) => reports.get(sessionID),
     state: () => state,
     subscribe(listener: (state: TtsState) => void) {
       listeners.add(listener)
@@ -209,19 +229,22 @@ export function createTtsService({
         listeners.delete(listener)
       }
     },
-    async play() {
+    async play(sessionID: string) {
       if (state === "playing" || state === "starting") return false
-      if (state === "paused") {
+      if (state === "paused" && playbackSessionID === sessionID) {
         player.resume()
         setState("playing")
         return true
       }
+      const report = reports.get(sessionID)
       if (report === undefined) return false
       const text = flattenMarkdown(report)
       if (!text) {
         notify?.({ variant: "warning", message: "El informe no tiene texto para leer (solo código)." })
         return false
       }
+      if (state === "paused") resetPlayback()
+      playbackSessionID = sessionID
       if (engine === "google") return playGoogle(text)
 
       const token = (generation += 1)

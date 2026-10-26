@@ -179,4 +179,37 @@ describe.skipIf(!windows || !binary)("PowerShellPlayer", () => {
     },
     { timeout: 20_000 },
   )
+
+  test(
+    "lists installed voices with their culture",
+    async () => {
+      const player = new PowerShellPlayer()
+      try {
+        const voices = await player.listVoices()
+        expect(voices.length).toBeGreaterThan(0)
+        expect(voices[0]!.name.length).toBeGreaterThan(0)
+        expect(voices.some((voice) => voice.culture)).toBe(true)
+      } finally {
+        player.dispose()
+      }
+    },
+    { timeout: 20_000 },
+  )
+
+  test(
+    "rejects a voice that does not exist",
+    async () => {
+      const player = new PowerShellPlayer({ voice: "opencode-tts-voz-inexistente" })
+      try {
+        const error = await player.play("hola", 0).then(
+          () => undefined,
+          (reason: Error) => reason,
+        )
+        expect(error?.message).toContain("No se encontró una voz que contenga")
+      } finally {
+        player.dispose()
+      }
+    },
+    { timeout: 20_000 },
+  )
 })

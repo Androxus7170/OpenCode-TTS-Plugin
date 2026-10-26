@@ -1,4 +1,5 @@
 node_modules/
 .opencode/hashline/
+.opencode/opencode-tts.json
 .worktrees/
 *.log

@@ -1,25 +1,12 @@
 /** @jsxImportSource @opentui/solid */
 import { Plugin } from "@opencode/plugin/tui"
+import { writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { createSignal } from "solid-js"
+import { loadTtsConfig } from "./src/config.ts"
 import { PowerShellPlayer } from "./src/player.ts"
-import { DEFAULT_RATE, MAX_RATE, MIN_RATE } from "./src/rate.ts"
-import { createTtsService, type TtsEngine, type TtsNotice, type TtsState } from "./src/service.ts"
-
-function validRate(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= MIN_RATE && value <= MAX_RATE
-    ? value
-    : undefined
-}
-
-function validVoice(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined
-}
-
-function validLanguage(value: unknown): string | undefined {
-  return typeof value === "string" && /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(value.trim())
-    ? value.trim()
-    : undefined
-}
+import { createTtsService, type TtsNotice, type TtsState } from "./src/service.ts"
 
 const label = (state: TtsState) =>
   state === "playing" ? "[ ∥ Pausa ]" : state === "starting" ? "[ … ]" : "[ ▷ Play ]"
@@ -29,60 +16,95 @@ export default Plugin.define({
   setup(context) {
     const notify = (notice: TtsNotice) => context.ui.toast.show(notice)
 
-    let rate = DEFAULT_RATE
-    if (context.options.rate !== undefined) {
-      const parsed = validRate(context.options.rate)
-      if (parsed === undefined) {
-        notify({ variant: "warning", message: `rate inválido; se usa ${DEFAULT_RATE}.` })
-      } else {
-        rate = parsed
-      }
-    }
+    const loaded = loadTtsConfig(context.options)
+    for (const message of loaded.warnings) notify({ variant: "warning", message })
+    const config = loaded.config
 
-    let voice: string | undefined
-    if (context.options.voice !== undefined) {
-      voice = validVoice(context.options.voice)
-      if (voice === undefined && context.options.voice !== "") {
-        notify({ variant: "warning", message: "voice inválido; se usa la voz del sistema." })
-      }
-    }
+    const player = new PowerShellPlayer({
+      voice: config.voice,
+      language: config.languageExplicit ? config.language : undefined,
+    })
+    const service = createTtsService({
+      player,
+      notify,
+      rate: config.rate,
+      engine: config.engine,
+      language: config.language,
+    })
 
-    const player = new PowerShellPlayer({ voice })
+    const refreshes = new Map<string, Promise<boolean>>()
+    const revisions = new Map<string, number>()
+    const applied = new Map<string, number>()
 
-    let engine: TtsEngine = "sapi"
-    if (context.options.engine !== undefined) {
-      if (context.options.engine === "sapi" || context.options.engine === "google") {
-        engine = context.options.engine
-      } else {
-        notify({ variant: "warning", message: 'engine inválido; se usa "sapi".' })
-      }
-    }
+    const refresh = (sessionID: string) => {
+      const revision = (revisions.get(sessionID) ?? 0) + 1
+      revisions.set(sessionID, revision)
 
-    // Google only accepts the primary subtag: es works, es-ES and pt-BR return no audio.
-    const systemLanguage = Intl.DateTimeFormat().resolvedOptions().locale.split("-")[0] || "en"
-    let language = systemLanguage
-    if (context.options.language !== undefined && context.options.language !== "") {
-      const parsed = validLanguage(context.options.language)
-      if (parsed === undefined) {
-        notify({ variant: "warning", message: `language inválido; se usa ${systemLanguage}.` })
-      } else {
-        language = parsed.split("-")[0].toLowerCase()
-      }
-    }
-
-    const service = createTtsService({ player, notify, rate, engine, language })
-
-    const onTurnEnd = (event: { readonly data: { readonly sessionID: string } }) => {
-      const sessionID = event.data.sessionID
-      // Reads come from the local cache; refresh it before selecting the report.
-      void context.data.session.message
+      const promise: Promise<boolean> = context.data.session.message
         .sync(sessionID)
-        .catch(() => {})
-        .then(() => service.update(context.data.session.message.list(sessionID)))
-        .catch(() => {})
+        .then(() => {
+          // Only the newest successful refresh may write.
+          if (revision <= (applied.get(sessionID) ?? 0)) return true
+          service.update(sessionID, context.data.session.message.list(sessionID))
+          applied.set(sessionID, revision)
+          return true
+        })
+        .catch(() => false)
+        .finally(() => {
+          if (refreshes.get(sessionID) === promise) refreshes.delete(sessionID)
+        })
+
+      refreshes.set(sessionID, promise)
+      return promise
     }
-    const stopSucceeded = context.data.on("session.execution.succeeded", onTurnEnd)
-    const stopFailed = context.data.on("session.execution.failed", onTurnEnd)
+
+    const refreshSession = (event: { readonly data: { readonly sessionID: string } }) => {
+      void refresh(event.data.sessionID)
+    }
+    const stopSucceeded = context.data.on("session.execution.succeeded", refreshSession)
+    const stopFailed = context.data.on("session.execution.failed", refreshSession)
+
+    const activeSessionID = () => {
+      const route = context.ui.router.current()
+      return route.type === "session" ? route.sessionID : undefined
+    }
+
+    const playActive = async () => {
+      const sessionID = activeSessionID()
+      if (sessionID === undefined) return
+
+      let pending = refreshes.get(sessionID)
+      while (pending) {
+        await pending
+        pending = refreshes.get(sessionID)
+      }
+
+      if (service.report(sessionID) === undefined) {
+        const synced = await refresh(sessionID)
+        if (!synced) {
+          notify({ variant: "error", message: "No se pudo sincronizar el informe del turno." })
+          return
+        }
+      }
+
+      await service.play(sessionID)
+    }
+
+    const listVoices = async () => {
+      try {
+        const voices = await player.listVoices()
+        if (voices.length === 0) {
+          notify({ variant: "warning", message: "No hay voces SAPI instaladas." })
+          return
+        }
+        const path = join(tmpdir(), "opencode-tts-voices.txt")
+        const lines = voices.map((voice) => (voice.culture ? `${voice.name} — ${voice.culture}` : voice.name))
+        writeFileSync(path, `${lines.join("\n")}\n`)
+        context.ui.toast.show({ variant: "info", message: `${voices.length} voces en ${path}` })
+      } catch (error) {
+        notify({ variant: "error", message: error instanceof Error ? error.message : String(error) })
+      }
+    }
 
     context.keymap.layer(() => ({
       mode: "global",
@@ -92,7 +114,7 @@ export default Plugin.define({
           title: "TTS: leer el informe",
           slash: { name: "tts-play" },
           run: () => {
-            void service.play()
+            void playActive()
           },
         },
         {
@@ -111,6 +133,14 @@ export default Plugin.define({
             service.stop()
           },
         },
+        {
+          id: "tts.voices",
+          title: "TTS: listar voces instaladas",
+          slash: { name: "tts-voices" },
+          run: () => {
+            void listVoices()
+          },
+        },
       ],
     }))
 
@@ -126,7 +156,7 @@ export default Plugin.define({
         <box flexDirection="row" gap={2}>
           <text
             fg={playHovered() ? accent() : context.theme.text.base}
-            onMouseUp={() => (state() === "playing" ? void service.pause() : void service.play())}
+            onMouseUp={() => (state() === "playing" ? void service.pause() : void playActive())}
             onMouseOver={() => setPlayHovered(true)}
             onMouseOut={() => setPlayHovered(false)}
           >

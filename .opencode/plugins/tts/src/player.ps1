@@ -18,6 +18,15 @@ Add-Type -AssemblyName PresentationCore
 $media = [System.Windows.Media.MediaPlayer]::new()
 $currentId = $null
 $mediaId = $null
+$preloadMedia = $null
+$preloadFile = $null
+
+# One entry per enabled voice: a duplicated name would make an exact match ambiguous.
+function Get-EnabledVoices {
+    $synth.GetInstalledVoices() |
+        Where-Object { $_.Enabled } |
+        Sort-Object { $_.VoiceInfo.Name } -Unique
+}
 
 function Reset-Speech {
     $synth.SpeakAsyncCancelAll()
@@ -41,11 +50,10 @@ while ($true) {
                 $id = $order.id
                 switch ([string]$order.type) {
                     'voices' {
-                        $names = @($synth.GetInstalledVoices() |
-                            Where-Object { $_.Enabled } |
-                            ForEach-Object { $_.VoiceInfo.Name } |
-                            Sort-Object -Unique)
-                        Emit ([ordered]@{ type = 'voices'; id = $id; voices = $names })
+                        $details = @(Get-EnabledVoices |
+                            ForEach-Object { [pscustomobject]@{ name = $_.VoiceInfo.Name; culture = $_.VoiceInfo.Culture.Name } })
+                        $names = @($details | ForEach-Object { $_.name })
+                        Emit ([ordered]@{ type = 'voices'; id = $id; voices = $names; details = $details })
                     }
                     'speak' {
                         $text = [string]$order.text
@@ -56,15 +64,48 @@ while ($true) {
                             $media.Close()
                             $mediaId = $null
                         }
-
-                        if ($null -ne $order.voice -and [string]$order.voice -ne '') {
-                            $pattern = [string]$order.voice
-                            $voice = $synth.GetInstalledVoices() |
-                                Where-Object { $_.Enabled -and $_.VoiceInfo.Name.IndexOf($pattern, [StringComparison]::OrdinalIgnoreCase) -ge 0 } |
-                                Select-Object -First 1
-                            if ($null -eq $voice) { throw "No se encontró una voz que contenga '$pattern'." }
-                            $synth.SelectVoice($voice.VoiceInfo.Name)
+                        if ($null -ne $preloadMedia) {
+                            $preloadMedia.Close()
+                            $preloadMedia = $null
                         }
+                        $preloadFile = $null
+
+                        # Exact name wins; a unique substring is a convenience, several matches are an error.
+                        $voices = @(Get-EnabledVoices)
+                        $voice = $null
+                        $pattern = [string]$order.voice
+                        $language = [string]$order.language
+                        if ($pattern -ne '') {
+                            $voice = $voices |
+                                Where-Object { $_.VoiceInfo.Name -ieq $pattern } |
+                                Select-Object -First 1
+                            if ($null -eq $voice) {
+                                $candidates = @($voices |
+                                    Where-Object { $_.VoiceInfo.Name.IndexOf($pattern, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+                                if ($candidates.Count -eq 1) {
+                                    $voice = $candidates[0]
+                                } elseif ($candidates.Count -gt 1) {
+                                    $names = ($candidates | Select-Object -First 8 | ForEach-Object { $_.VoiceInfo.Name }) -join ', '
+                                    if ($candidates.Count -gt 8) { $names = "$names, ..." }
+                                    throw "Voz ambigua '$pattern'. Candidatas: $names"
+                                } else {
+                                    throw "No se encontró una voz que contenga '$pattern'."
+                                }
+                            }
+                        } elseif ($language -ne '') {
+                            $language = $language.ToLowerInvariant().Split('-')[0]
+                            $voice = $voices |
+                                Where-Object {
+                                    $_.VoiceInfo.Culture.TwoLetterISOLanguageName -ieq $language -or
+                                    $_.VoiceInfo.Culture.Name.StartsWith("$language-", [StringComparison]::OrdinalIgnoreCase)
+                                } |
+                                Select-Object -First 1
+                            if ($null -eq $voice) {
+                                $available = ($voices | ForEach-Object { $_.VoiceInfo.Culture.Name } | Sort-Object -Unique) -join ', '
+                                throw "No hay voz para el idioma '$language'. Idiomas disponibles: $available"
+                            }
+                        }
+                        if ($null -ne $voice) { $synth.SelectVoice($voice.VoiceInfo.Name) }
 
                         $rate = [int]$order.rate
                         if ($rate -lt -10) { $rate = -10 } elseif ($rate -gt 10) { $rate = 10 }
@@ -75,6 +116,33 @@ while ($true) {
                         $synth.SpeakAsync($text) | Out-Null
                         $currentId = $id
                         Emit ([ordered]@{ type = 'started'; id = $id })
+                    }
+                    'preload' {
+                        $file = [string]$order.file
+                        if ($file -ne '') {
+                            # A preload only warms a file: any failure stays silent and play opens it again.
+                            try {
+                                if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+                                    if ($null -ne $preloadMedia) {
+                                        $preloadMedia.Close()
+                                        $preloadMedia = $null
+                                    }
+                                    $preloadFile = $null
+                                } else {
+                                    if ($null -eq $preloadMedia) { $preloadMedia = [System.Windows.Media.MediaPlayer]::new() }
+                                    $preloadMedia.Close()
+                                    $preloadMedia.SpeedRatio = 1
+                                    $preloadMedia.Open([Uri]::new($file))
+                                    $preloadFile = $file
+                                }
+                            } catch {
+                                if ($null -ne $preloadMedia) {
+                                    try { $preloadMedia.Close() } catch {}
+                                    $preloadMedia = $null
+                                }
+                                $preloadFile = $null
+                            }
+                        }
                     }
                     'play' {
                         $file = [string]$order.file
@@ -91,24 +159,61 @@ while ($true) {
                             $mediaId = $null
                         }
 
-                        $media.Open([Uri]::new($file))
-                        $media.Play()
-                        # WPF starts from a false position if SpeedRatio is set before playback advances.
-                        $watch = [Diagnostics.Stopwatch]::StartNew()
-                        while ($media.Position.TotalMilliseconds -le 0 -and $watch.ElapsedMilliseconds -lt 1000) {
-                            Start-Sleep -Milliseconds 10
+                        $usePreload = $null -ne $preloadMedia -and $preloadFile -ieq $file
+                        if ($usePreload) {
+                            $spare = $media
+                            $media = $preloadMedia
+                            $preloadMedia = $spare
+                            $preloadFile = $null
+                        } else {
+                            if ($null -ne $preloadMedia) {
+                                $preloadMedia.Close()
+                                $preloadMedia = $null
+                            }
+                            $preloadFile = $null
                         }
-                        Start-Sleep -Milliseconds 50
-                        # A corrupt file or a missing codec leaves Position at 0 with no duration.
-                        if ($media.Position.TotalMilliseconds -le 0 -and -not $media.NaturalDuration.HasTimeSpan) {
-                            $media.Close()
+
+                        try {
+                            if (-not $usePreload) {
+                                # A rate set after Play cuts the first words of every fragment.
+                                $media.SpeedRatio = 1
+                                $media.Open([Uri]::new($file))
+                            }
+                            $watch = [Diagnostics.Stopwatch]::StartNew()
+                            while (-not $media.NaturalDuration.HasTimeSpan -and $watch.ElapsedMilliseconds -lt 2000) {
+                                Start-Sleep -Milliseconds 10
+                            }
+                            # A corrupt file or a missing codec leaves the media without a duration.
+                            if (-not $media.NaturalDuration.HasTimeSpan) {
+                                throw 'No se pudo reproducir el audio (archivo inválido o códec ausente).'
+                            }
+                            $short = $media.NaturalDuration.TimeSpan.TotalSeconds -lt 2
+                            # Short fragments play at 1x: the rate correction can finish before the seek.
+                            if ([Math]::Abs($rate - 1) -le 0.001 -or $short) {
+                                $media.Play()
+                            } else {
+                                # WPF starts falsely when the rate is set before Play: mute hides it and the seek restores the real beginning.
+                                # Only the rate path waits: the 1x path needs no correction.
+                                $media.SpeedRatio = $rate
+                                $volume = $media.Volume
+                                $media.Volume = 0
+                                try {
+                                    $media.Play()
+                                    Start-Sleep -Milliseconds 100
+                                    try { $media.Position = [TimeSpan]::Zero } catch {}
+                                } finally {
+                                    $media.Volume = $volume
+                                }
+                            }
+                            # SpeedRatio changes speed, not pitch: at 1.5x Google raises the tone (known limit).
+                            $mediaId = $id
+                            Emit ([ordered]@{ type = 'started'; id = $id })
+                        } catch {
+                            try { $media.Stop() } catch {}
+                            try { $media.Close() } catch {}
                             $mediaId = $null
-                            throw 'No se pudo reproducir el audio (archivo inválido o códec ausente).'
+                            throw
                         }
-                        # SpeedRatio changes speed, not pitch: at 1.5x Google raises the tone (known limit).
-                        $media.SpeedRatio = $rate
-                        $mediaId = $id
-                        Emit ([ordered]@{ type = 'started'; id = $id })
                     }
                     'pause' {
                         if ($synth.State -eq [System.Speech.Synthesis.SynthesizerState]::Speaking) { $synth.Pause() }
@@ -126,6 +231,11 @@ while ($true) {
                             $media.Close()
                             $mediaId = $null
                         }
+                        if ($null -ne $preloadMedia) {
+                            $preloadMedia.Close()
+                            $preloadMedia = $null
+                        }
+                        $preloadFile = $null
                     }
                     default { throw "Orden desconocida: $($order.type)" }
                 }
@@ -153,10 +263,11 @@ while ($true) {
         }
     }
 
-    Start-Sleep -Milliseconds 50
+    Start-Sleep -Milliseconds 20
 }
 
 try { $synth.SpeakAsyncCancelAll() } catch {}
 $synth.Dispose()
 $media.Close()
+if ($null -ne $preloadMedia) { try { $preloadMedia.Close() } catch {} }
 $reader.Dispose()
