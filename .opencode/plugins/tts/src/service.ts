@@ -58,10 +58,14 @@ export function createTtsService({
   let startingTimer: ReturnType<typeof setTimeout> | undefined
 
   // Windows may still hold the last fragment open; cleanup must never break a state change.
-  const clean = (current: GoogleSession) => {
+  const clean = (current: GoogleSession, attempt = 0) => {
     try {
       rmSync(current.dir, { recursive: true, force: true })
-    } catch {}
+    } catch {
+      // The worker closes its handles when it processes 'stop' (20 ms poll, up to ~2 s inside the play block): retry without blocking the TUI.
+      const delay = [50, 100, 200, 400, 800, 1600][attempt]
+      if (delay !== undefined) setTimeout(() => clean(current, attempt + 1), delay)
+    }
   }
 
   const listeners = new Set<(state: TtsState) => void>()
@@ -212,7 +216,9 @@ export function createTtsService({
 
   return {
     update(sessionID: string, messages: readonly Message[]) {
-      reports.set(sessionID, selectReport(messages))
+      const report = selectReport(messages)
+      if (report === undefined) reports.delete(sessionID)
+      else reports.set(sessionID, report)
       if (state === "paused" && playbackSessionID === sessionID) resetPlayback()
     },
     report: (sessionID: string) => reports.get(sessionID),

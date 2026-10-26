@@ -32,7 +32,7 @@ export default Plugin.define({
       language: config.language,
     })
 
-    const refreshes = new Map<string, Promise<void>>()
+    const refreshes = new Map<string, Promise<boolean>>()
     const revisions = new Map<string, number>()
     const applied = new Map<string, number>()
 
@@ -40,15 +40,16 @@ export default Plugin.define({
       const revision = (revisions.get(sessionID) ?? 0) + 1
       revisions.set(sessionID, revision)
 
-      const promise: Promise<void> = context.data.session.message
+      const promise: Promise<boolean> = context.data.session.message
         .sync(sessionID)
         .then(() => {
           // Only the newest successful refresh may write.
-          if (revision <= (applied.get(sessionID) ?? 0)) return
+          if (revision <= (applied.get(sessionID) ?? 0)) return true
           service.update(sessionID, context.data.session.message.list(sessionID))
           applied.set(sessionID, revision)
+          return true
         })
-        .catch(() => {})
+        .catch(() => false)
         .finally(() => {
           if (refreshes.get(sessionID) === promise) refreshes.delete(sessionID)
         })
@@ -78,7 +79,13 @@ export default Plugin.define({
         pending = refreshes.get(sessionID)
       }
 
-      if (service.report(sessionID) === undefined) await refresh(sessionID)
+      if (service.report(sessionID) === undefined) {
+        const synced = await refresh(sessionID)
+        if (!synced) {
+          notify({ variant: "error", message: "No se pudo sincronizar el informe del turno." })
+          return
+        }
+      }
 
       await service.play(sessionID)
     }
