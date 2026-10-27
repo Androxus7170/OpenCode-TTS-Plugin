@@ -3,3 +3,4 @@ node_modules/
 .opencode/opencode-tts.json
 .worktrees/
 *.log
+*.tgz

@@ -1,6 +1,6 @@
 # opencode-tts-plugin
 
-Lee en voz alta el **informe** del último turno en la TUI de opencode. Windows únicamente.
+Lee en voz alta el **informe** del último turno en la TUI de opencode. Windows únicamente. Requiere OpenCode v2 (`@opencode/plugin >=2.0.32 <3`).
 
 - Motor Google por defecto; requiere red y usa un endpoint no oficial (ver Límites).
 - Motor SAPI offline opcional con las voces instaladas, sin red ni binarios externos.
@@ -28,19 +28,13 @@ Para pasar opciones, declara el mismo directorio en `opencode.json(c)`:
 
 ## Instalación como paquete
 
-Con el paquete publicado en npm:
+Con el paquete publicado en npm, instálalo y regístralo de forma global:
 
 ```sh
 opencode plugin add opencode-tts-plugin
 ```
 
-Desde un tarball local:
-
-```sh
-npm install ./opencode-tts-plugin-0.1.0.tgz
-```
-
-y decláralo en `opencode.json(c)`:
+Para uso por proyecto, añádelo a `opencode.json(c)`:
 
 ```jsonc
 {
@@ -53,6 +47,21 @@ y decláralo en `opencode.json(c)`:
   ]
 }
 ```
+
+Desde un tarball local, instálalo en el proyecto y apunta al directorio instalado (`plugin add` no acepta tarballs):
+
+```sh
+npm install ./opencode-tts-plugin-0.1.1.tgz
+```
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["./node_modules/opencode-tts-plugin"]
+}
+```
+
+Con un tarball, las opciones se configuran en `.opencode/opencode-tts.json`.
 
 ## Configuración
 
@@ -69,7 +78,7 @@ Además de `opencode.json`, el plugin lee un archivo de configuración. Busca pr
 }
 ```
 
-Crea el archivo si no existe; `voice` solo aplica a SAPI y `language` a Google y, en SAPI, elige la voz de ese idioma cuando `voice` está vacío.
+El plugin no crea el archivo: solo lo lee. Créalo tú si quieres cambiar los valores; si no existe, se usan los defaults. `voice` solo aplica a SAPI y `language` a Google y, en SAPI, elige la voz de ese idioma cuando `voice` está vacío.
 
 Es JSON estricto (sin comentarios ni comas finales) y se lee solo al arrancar: reinicia la TUI después de editarlo. Las claves desconocidas se ignoran con un aviso.
 
