@@ -71,16 +71,21 @@ export function loadTtsConfig(
   try {
     const raw = readFileSync(path)
     found = true
-    const text = raw[0] === 0xff && raw[1] === 0xfe ? raw.toString("utf16le", 2) : raw.toString("utf8")
-    try {
-      const parsed: unknown = JSON.parse(text.replace(/^\uFEFF/, ""))
-      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-        file = parsed as Record<string, unknown>
-      } else {
-        warnings.push(`La configuración de ${path} debe ser un objeto JSON; se ignoran sus valores.`)
+    const text = (raw[0] === 0xff && raw[1] === 0xfe ? raw.toString("utf16le", 2) : raw.toString("utf8"))
+      .replace(/^\uFEFF/, "")
+      .trim()
+    // An empty or BOM-only file is how the README tells people to start, so it is not an error.
+    if (text !== "") {
+      try {
+        const parsed: unknown = JSON.parse(text)
+        if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+          file = parsed as Record<string, unknown>
+        } else {
+          warnings.push(`La configuración de ${path} debe ser un objeto JSON; se ignoran sus valores.`)
+        }
+      } catch (error) {
+        warnings.push(`JSON inválido en ${path}: ${errorMessage(error)}`)
       }
-    } catch (error) {
-      warnings.push(`JSON inválido en ${path}: ${errorMessage(error)}`)
     }
   } catch (error) {
     // A missing file is the normal case; any other read failure still deserves a notice.

@@ -120,7 +120,8 @@ while ($true) {
                     'preload' {
                         $file = [string]$order.file
                         if ($file -ne '') {
-                            # A preload only warms a file: any failure stays silent and play opens it again.
+                            # Un preload solo calienta el archivo: Open() falla en asíncrono, así que un
+                            # preload roto se ve como falta de duración y play vuelve a abrir el archivo.
                             try {
                                 if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
                                     if ($null -ne $preloadMedia) {
@@ -178,6 +179,14 @@ while ($true) {
                                 # A rate set after Play cuts the first words of every fragment.
                                 $media.SpeedRatio = 1
                                 $media.Open([Uri]::new($file))
+                            }
+                            # Open() falla en asíncrono: un preload muerto aún no tiene duración. Se descarta y se abre como un play normal.
+                            if ($usePreload -and -not $media.NaturalDuration.HasTimeSpan) {
+                                try { $media.Close() } catch {}
+                                try {
+                                    $media.SpeedRatio = 1
+                                    $media.Open([Uri]::new($file))
+                                } catch {}
                             }
                             $watch = [Diagnostics.Stopwatch]::StartNew()
                             while (-not $media.NaturalDuration.HasTimeSpan -and $watch.ElapsedMilliseconds -lt 2000) {

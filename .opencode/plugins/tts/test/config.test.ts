@@ -71,6 +71,24 @@ describe("config loading", () => {
     expect(loadTtsConfig({}, file).config.rate).toBe(2)
   })
 
+  test("an empty file uses the defaults without warnings", () => {
+    const defaults = {
+      engine: "google",
+      rate: DEFAULT_RATE,
+      language: systemLanguage(),
+      languageExplicit: false,
+      voice: undefined,
+    }
+
+    for (const content of ["", "\uFEFF"]) {
+      const { config, warnings, found } = loadTtsConfig({}, tempFile(content))
+
+      expect(found).toBe(true)
+      expect(warnings).toEqual([])
+      expect(config).toEqual(defaults)
+    }
+  })
+
   test("invalid JSON warns and keeps the defaults", () => {
     const { config, warnings, found } = loadTtsConfig({}, tempFile("{ nope"))
 

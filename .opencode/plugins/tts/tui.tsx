@@ -33,6 +33,8 @@ export default Plugin.define({
     })
 
     const refreshes = new Map<string, Promise<boolean>>()
+    // A session whose last refresh failed may still hold a stale report.
+    const failed = new Set<string>()
     const revisions = new Map<string, number>()
     const applied = new Map<string, number>()
 
@@ -40,16 +42,20 @@ export default Plugin.define({
       const revision = (revisions.get(sessionID) ?? 0) + 1
       revisions.set(sessionID, revision)
 
-      const promise: Promise<boolean> = context.data.session.message
-        .sync(sessionID)
+      const promise: Promise<boolean> = Promise.resolve()
+        .then(() => context.data.session.message.sync(sessionID))
         .then(() => {
           // Only the newest successful refresh may write.
           if (revision <= (applied.get(sessionID) ?? 0)) return true
           service.update(sessionID, context.data.session.message.list(sessionID))
           applied.set(sessionID, revision)
+          failed.delete(sessionID)
           return true
         })
-        .catch(() => false)
+        .catch(() => {
+          failed.add(sessionID)
+          return false
+        })
         .finally(() => {
           if (refreshes.get(sessionID) === promise) refreshes.delete(sessionID)
         })
@@ -79,7 +85,7 @@ export default Plugin.define({
         pending = refreshes.get(sessionID)
       }
 
-      if (service.report(sessionID) === undefined) {
+      if (service.report(sessionID) === undefined || failed.has(sessionID)) {
         const synced = await refresh(sessionID)
         if (!synced) {
           notify({ variant: "error", message: "No se pudo sincronizar el informe del turno." })

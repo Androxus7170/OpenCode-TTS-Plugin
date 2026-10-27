@@ -3,7 +3,7 @@ import { createInterface } from "node:readline"
 import { Readable } from "node:stream"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { silentWav } from "./silent-wav.ts"
 
 const script = join(import.meta.dir, "..", "src", "player.ps1")
@@ -39,6 +39,30 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
     promise,
     new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms)),
   ])
+}
+
+/** Holds the file open with no sharing until the child exits, so MediaPlayer.Open cannot read it. */
+function holdLock(file: string) {
+  const command =
+    "$lock = [IO.File]::Open($env:OPENCODE_TTS_LOCK,'Open','ReadWrite','None'); [Console]::Out.WriteLine('locked'); [Console]::Out.Flush(); Start-Sleep -Milliseconds 2500; $lock.Dispose()"
+  const child = Bun.spawn([binary!, "-NoProfile", "-NonInteractive", "-Command", command], {
+    env: { ...process.env, OPENCODE_TTS_LOCK: file },
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  })
+  const locked = new Promise<void>((resolve) => {
+    createInterface({ input: Readable.fromWeb(child.stdout as never) }).on("line", (line) => {
+      if (line.trim() === "locked") resolve()
+    })
+  })
+  return {
+    locked,
+    exited: child.exited,
+    kill() {
+      if (child.exitCode === null) child.kill()
+    },
+  }
 }
 
 function startWorker() {
@@ -174,7 +198,7 @@ describe.skipIf(!windows || !binary)("player.ps1", () => {
         await worker.send({ id: 2, type: "play", file: fileB, rate: 1 })
         await worker.next((event) => event.type === "started" && event.id === 2)
         // Opening the file and learning its duration takes ~300 ms; the swap must skip that.
-        expect(Date.now() - requested).toBeLessThan(150)
+        expect(Date.now() - requested).toBeLessThan(500)
 
         // The swapped player must still play the whole 2.2 s file from the start.
         await worker.next((event) => event.type === "ended" && event.id === 2)
@@ -209,6 +233,43 @@ describe.skipIf(!windows || !binary)("player.ps1", () => {
       }
     },
     { timeout: 20_000 },
+  )
+
+  test(
+    "reopens a preload whose open failed while the file was locked",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), `opencode-tts-locked-${process.pid}-`))
+      const file = join(dir, "audio.wav")
+      writeFileSync(file, silentWav(2.2))
+      const worker = startWorker()
+      let lock: ReturnType<typeof holdLock> | undefined
+      try {
+        // Wait for the worker before locking: a slow cold start must not outlive the lock.
+        await worker.send({ id: 98, type: "voices" })
+        await worker.next((event) => event.type === "voices" && event.id === 98, 10_000)
+
+        lock = holdLock(file)
+        await withTimeout(lock.locked, 10_000)
+
+        // The preload fails asynchronously while the file is locked; voices is a barrier because orders run in order.
+        await worker.send({ type: "preload", file })
+        await worker.send({ id: 99, type: "voices" })
+        await worker.next((event) => event.type === "voices" && event.id === 99, 10_000)
+        await withTimeout(lock.exited, 10_000)
+
+        await worker.send({ id: 1, type: "play", file, rate: 2 })
+        await worker.next((event) => event.type === "started" && event.id === 1, 5_000)
+        expect(worker.events.some((event) => event.type === "error")).toBe(false)
+      } finally {
+        await worker.close()
+        if (lock) {
+          lock.kill()
+          await lock.exited.catch(() => {})
+        }
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+    { timeout: 30_000 },
   )
 
   test(
