@@ -22,8 +22,17 @@ module.exports = plugin.defineWindow((ctx) => {
     const Toast = ctx.GetService("Toast");
     const Store = ctx.GetService("Store");
 
-    const config = Store.Value("config", { rate: machine.DEFAULT_RATE, voice: "", language: "" });
-    const settings = () => machine.normalizeConfig(config.Get());
+    // No `language` in the defaults: the first run follows the app language and only a stored ""
+    // means every language on purpose.
+    const config = Store.Value("config", { rate: machine.DEFAULT_RATE, voice: "" });
+    function settings() {
+        const saved = machine.normalizeConfig(config.Get());
+        const raw = config.Get();
+        if (raw === null || typeof raw !== "object" || typeof raw.language !== "string") {
+            saved.language = machine.baseLanguage(I18n.Locale().id);
+        }
+        return saved;
+    }
     const state = machine.create();
     const changed = ctx.CreateSignal();
     const voices = ctx.CreateSignal();
@@ -40,7 +49,18 @@ module.exports = plugin.defineWindow((ctx) => {
     function speakOptions() {
         const s = settings();
         const opts = { rate: s.rate };
-        if (s.voice !== "") opts.voice = s.voice;
+        if (s.voice === "") return opts;
+        const list = voiceList !== null ? voiceList : [];
+        const voice = list.find((candidate) => candidate.id === s.voice);
+        if (voice !== undefined) {
+            const id = machine.speakId(voice);
+            if (id !== "") opts.voice = id;
+        } else if (list.length === 0) {
+            // The list has not loaded: a saved "roa/es" still becomes the "es" the host accepts.
+            const id = machine.speakId({ id: s.voice, locale: "" });
+            if (id !== "") opts.voice = id;
+        }
+        // A saved voice that is no longer installed reads with the system voice, not with an error.
         return opts;
     }
 
@@ -104,9 +124,15 @@ module.exports = plugin.defineWindow((ctx) => {
         startPlayback(sessionId, messageId, text);
     }
 
+    // The voices the language filter leaves: the reply row and the setting share the same list.
+    function visibleVoices() {
+        const list = voiceList !== null && voices.Version() > 0 ? voiceList : [];
+        return machine.filterVoices(list, settings().language);
+    }
+
     function voiceOptions() {
         const options = [{ value: "", label: I18n.T("setting.voiceSystem") }];
-        for (const voice of voiceList !== null && voices.Version() > 0 ? voiceList : []) {
+        for (const voice of visibleVoices()) {
             options.push({ value: voice.id, label: `${voice.name} (${voice.locale})` });
         }
         return options;
@@ -114,6 +140,15 @@ module.exports = plugin.defineWindow((ctx) => {
 
     function setVoice(value) {
         config.Set({ ...settings(), voice: typeof value === "string" ? value : "" });
+    }
+
+    // A saved voice of another language would leave the dropdown blank, so it becomes the default.
+    function setLanguage(value) {
+        const language = machine.baseLanguage(typeof value === "string" ? value : "");
+        const next = { ...settings(), language };
+        const matched = machine.voicesIn(voiceList !== null ? voiceList : [], language);
+        if (matched.length > 0 && !matched.some((voice) => voice.id === next.voice)) next.voice = "";
+        config.Set(next);
     }
 
     // The rate steps by a quarter: minus, the current rate, plus. The host has no slider node, and
@@ -143,12 +178,17 @@ module.exports = plugin.defineWindow((ctx) => {
     async function loadVoices() {
         if (voiceList !== null) return;
         try {
-            voiceList = await Audio.VoicesAsync();
+            voiceList = machine.repairVoices(await Audio.VoicesAsync());
         } catch (error) {
             Toast.Error(I18n.T("voicesFailed"), String(error));
             return;
         }
         voices.Fire();
+        // A voice saved while another engine was installed no longer exists: back to the default.
+        const saved = settings().voice;
+        if (saved !== "" && voiceList.length > 0 && !voiceList.some((voice) => voice.id === saved)) {
+            config.Set({ ...settings(), voice: "" });
+        }
     }
 
     // One row under each reply, beside the host's Copy button: Read (Stop while this reply
@@ -217,22 +257,39 @@ module.exports = plugin.defineWindow((ctx) => {
         keywords: "tts speech voice system",
         render: (view) => {
             const current = settings();
-            const list = voices.Version() > 0 && voiceList !== null ? voiceList : [];
-            const options = [{ value: "", label: I18n.T("setting.voiceSystem") }];
-            for (const voice of list) {
-                options.push({ value: voice.id, label: `${voice.name} (${voice.locale})` });
-            }
             return ui.col({ key: "tts-voice-setting", w: "full", gap: 6 }, [
                 ui.text(I18n.T("setting.voiceHint"), MUTED),
                 ui.select({
                     key: "tts-voice-select",
                     w: 260,
-                    options: options,
+                    options: voiceOptions(),
                     value: current.voice,
                     placeholder: I18n.T("setting.voiceSystem"),
                     onChange: view.Handler((event) => config.Set({ ...current, voice: typeof event.value === "string" ? event.value : "" })),
                 }),
             ]);
+        },
+    });
+
+    ctx.AddSetting({
+        id: "language",
+        title: I18n.T("setting.language"),
+        description: I18n.T("setting.languageDescription"),
+        keywords: "tts language voices filter",
+        render: (view) => {
+            const list = voiceList !== null && voices.Version() > 0 ? voiceList : [];
+            const current = settings().language;
+            const codes = machine.languagesIn(list);
+            if (current !== "" && codes.indexOf(current) === -1) codes.push(current);
+            const options = [{ value: "", label: I18n.T("setting.languageAll") }];
+            for (const code of codes) options.push({ value: code, label: code });
+            return ui.select({
+                key: "tts-language-select",
+                w: 260,
+                options: options,
+                value: current,
+                onChange: view.Handler((event) => setLanguage(event.value)),
+            });
         },
     });
 

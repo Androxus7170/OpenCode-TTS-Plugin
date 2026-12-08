@@ -182,4 +182,50 @@ test("invalid settings fall back to the defaults", () => {
     expect(machine.normalizeConfig({ rate: 99, voice: "x", language: "es" }).rate).toBe(machine.MAX_RATE);
     expect(machine.normalizeConfig({ rate: "rapido" }).rate).toBe(machine.DEFAULT_RATE);
     expect(machine.normalizeConfig(null).voice).toBe("");
+    expect(machine.normalizeConfig({ language: "es-419" }).language).toBe("");
+});
+
+test("the language of a voice is its base tag", () => {
+    expect(machine.baseLanguage("es-419")).toBe("es");
+    expect(machine.baseLanguage("ES")).toBe("es");
+    expect(machine.baseLanguage("es_BO")).toBe("es");
+    expect(machine.baseLanguage("english")).toBe("");
+    expect(machine.baseLanguage("")).toBe("");
+    expect(machine.baseLanguage(null)).toBe("");
+});
+
+test("the language filter keeps the regional voices and never empties the list", () => {
+    const voices = [
+        { id: "roa/es", name: "Spanish (Spain)", locale: "es" },
+        { id: "roa/es-419", name: "Spanish (Latin America)", locale: "es-419" },
+        { id: "gmw/en", name: "English", locale: "en" },
+    ];
+    expect(machine.voicesIn(voices, "es").length).toBe(2);
+    expect(machine.voicesIn(voices, "").length).toBe(3);
+    expect(machine.filterVoices(voices, "de").length).toBe(3);
+    expect(machine.languagesIn(voices)).toEqual(["en", "es"]);
+    expect(machine.filterVoices(null, "es")).toEqual([]);
+});
+
+test("the host gets a voice id without the path separator it rejects", () => {
+    expect(machine.speakId({ id: "roa/es", locale: "es" })).toBe("es");
+    expect(machine.speakId({ id: "roa/es-419", locale: "es-419" })).toBe("es-419");
+    expect(machine.speakId({ id: "iro/chr", locale: "chr-US-Qaaa-x-west" })).toBe("chr");
+    expect(machine.speakId({ id: "Microsoft David", locale: "en-US" })).toBe("Microsoft David");
+    expect(machine.speakId({ id: "", locale: "../../etc/passwd" })).toBe("");
+    expect(machine.speakId(null)).toBe("");
+    expect(machine.safeVoiceId("roa/es")).toBe(false);
+    expect(machine.safeVoiceId("-v")).toBe(false);
+    expect(machine.safeVoiceId("..")).toBe(false);
+});
+
+test("a voice the host parsed with the other-languages column is repaired", () => {
+    expect(machine.repairVoice({ id: "6", name: "Spanish_(Latin_America) roa/es-419 (es-mx", locale: "es-419" })).toEqual({
+        id: "roa/es-419",
+        name: "Spanish_(Latin_America)",
+        locale: "es-419",
+    });
+    expect(machine.repairVoice({ id: "gmw/en", name: "English", locale: "en" })).toEqual({ id: "gmw/en", name: "English", locale: "en" });
+    expect(machine.repairVoice({ id: "6", name: "no file token", locale: "es" })).toBeNull();
+    expect(machine.repairVoices([null, { id: "6", name: "no file token", locale: "es" }])).toEqual([]);
 });

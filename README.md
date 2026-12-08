@@ -31,7 +31,7 @@ Copia `plugins/rune` a la carpeta de plugins de Rune con el nombre `tts`, reinic
 | macOS | `~/Library/Application Support/rune-opencode/plugins/tts` |
 | Linux | `~/.local/share/rune-opencode/plugins/tts` |
 
-Linux necesita `speech-dispatcher` o `espeak-ng`. Los comandos exactos y la resolución de problemas están en el [README de Rune](plugins/rune#instalación).
+Linux necesita `espeak-ng` (con `speech-dispatcher` además, Rune corta la lista de voces en 512 y muchos idiomas no aparecen). Los comandos exactos y la resolución de problemas están en el [README de Rune](plugins/rune#instalación).
 
 ### TUI
 
@@ -63,7 +63,7 @@ Si te piden instalar o configurar «el TTS de OpenCode», sigue estos pasos.
    mkdir -p "$HOME/Library/Application Support/rune-opencode/plugins/tts" && cp -R plugins/rune/. "$HOME/Library/Application Support/rune-opencode/plugins/tts/"
    ```
 
-   En Linux comprueba que hay sintetizador (`command -v spd-say || command -v espeak-ng`); si no, instala `speech-dispatcher` y `espeak-ng`.
+   En Linux comprueba que hay sintetizador (`command -v espeak-ng`); si no, instala `espeak-ng`. No instales `speech-dispatcher`: `spd-say -L` devuelve 14 806 voces y Rune corta en 512, así que los idiomas que van detrás de esa primera tanda no aparecen.
 
    **TUI.** Prefiere el paquete: `opencode plugin add opencode-tts-plugin`. Solo en Windows.
 

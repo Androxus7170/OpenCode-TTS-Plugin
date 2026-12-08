@@ -8,7 +8,7 @@ Bajo cada respuesta, junto al botón Copiar:
 - **Voz**: desplegable con las voces instaladas en el sistema.
 - **Velocidad**: botones − / + en pasos de 0,25× (de 0,75× a 4×).
 
-La voz y la velocidad también se cambian en Settings. No hay pausa: Detener corta la lectura y Leer vuelve a empezar.
+La voz, el idioma de las voces y la velocidad también se cambian en Settings. **Idioma de las voces** deja en el desplegable solo las voces de ese idioma (por defecto el de la aplicación; «Todos los idiomas» las muestra todas). No hay pausa: Detener corta la lectura y Leer vuelve a empezar.
 
 - Lee la respuesta completa de una tirada, sin cortes entre párrafos.
 - No lee bloques de código ni los pasos intermedios del agente.
@@ -44,8 +44,10 @@ mkdir -p "$dest" && cp -R plugins/rune/. "$dest"
 Linux necesita un sintetizador instalado; sin él la lectura falla sin aviso:
 
 ```sh
-sudo apt install speech-dispatcher espeak-ng
+sudo apt install espeak-ng
 ```
+
+`espeak-ng` basta. Si además instalas `speech-dispatcher`, Rune lista las voces con `spd-say -L`: son 14 806 entradas (cada idioma de espeak-ng por cada variante) y Rune corta la lista en 512, así que los idiomas que caen detrás de esa primera tanda alfabética no aparecen en el desplegable. Con `espeak-ng` solo, la lista es la del motor (unas 141 voces) y el idioma se puede filtrar.
 
 Para comprobar que Rune lo cargó (con Rune cerrado): `opencode-desktop --plugin-index`.
 
