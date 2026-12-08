@@ -52,19 +52,16 @@ test("flattening keeps prose and accents, drops code and marks", () => {
     expect(report.flatten("Caña, niño, ¿qué?")).toBe("Caña, niño, ¿qué?");
 });
 
-// The button under a reply: play, pause, play again. The third press must resume the paused
-// message, not read it from the start.
-test("after pause, play resumes the same message instead of restarting it", () => {
+// The button under a reply: while it reads it is Stop, and Stop ends the reading for good.
+test("stop ends the reading and leaves the row on play", () => {
     const state = machine.create();
     machine.start(state, "s1", "m1", ["a", "b", "c"]);
     machine.advance(state);
-    machine.pause(state);
-    expect(state.index).toBe(1);
-    expect(machine.isPausedMessage(state, "s1", "m1")).toBe(true);
-    expect(machine.isPausedMessage(state, "s1", "m2")).toBe(false);
-    machine.resume(state);
-    expect(state.state).toBe("speaking");
-    expect(state.index).toBe(1);
+    expect(machine.isSpeakingMessage(state, "s1", "m1")).toBe(true);
+    expect(machine.isSpeakingMessage(state, "s1", "m2")).toBe(false);
+    machine.stop(state);
+    expect(state.state).toBe("idle");
+    expect(machine.isSpeakingMessage(state, "s1", "m1")).toBe(false);
 });
 
 test("the rate steps by a quarter and stops at both ends", () => {
@@ -134,38 +131,52 @@ test("the row under a reply only passes props the host contract defines", () => 
 });
 
 
+test("the limit counts UTF-8 bytes, so accents cannot overrun the host's 32 KiB", () => {
+    expect(fragments.MAX).toBe(32 * 1024);
+    expect(fragments.bytes("abc")).toBe(3);
+    expect(fragments.bytes("á")).toBe(2);
+    expect(fragments.bytes("€")).toBe(3);
+    expect(fragments.bytes("🙂")).toBe(4);
+    const heavy = Array(4000).fill("canción").join(" ");
+    expect(fragments.bytes(heavy)).toBeGreaterThan(fragments.MAX);
+    const pieces = fragments.split(heavy);
+    expect(pieces.length).toBeGreaterThan(1);
+    for (const piece of pieces) expect(fragments.bytes(piece)).toBeLessThanOrEqual(fragments.MAX);
+    expect(pieces.join(" ").replace(/\s+/g, " ")).toBe(heavy);
+});
+
 test("fragments never exceed the limit and keep every word", () => {
     const long = Array(60).fill("palabra").join(" ") + ". Otra frase corta.";
     const pieces = fragments.split(long, 50);
     expect(pieces.length).toBeGreaterThan(1);
-    for (const piece of pieces) expect(piece.length).toBeLessThanOrEqual(50);
+    for (const piece of pieces) expect(fragments.bytes(piece)).toBeLessThanOrEqual(50);
     expect(pieces.join(" ").replace(/\s+/g, " ")).toBe(long);
     expect(fragments.split("Una frase. Otra más.")).toEqual(["Una frase. Otra más."]);
 });
 
-test("playback: start, pause repeats the fragment, advance ends the report", () => {
+test("a whole report is one fragment, so the voice starts once for it", () => {
+    const report = "## Causa\n\nUna frase. Otra frase.\n\n## Solución\n\nYa está arreglado.";
+    expect(fragments.split(report)).toEqual([report.split("\n").filter((line) => line.trim() !== "").join("\n")]);
+    expect(fragments.split("Una respuesta de varias líneas.\nY otra.").length).toBe(1);
+    const huge = Array(5000).fill("palabra").join(" ") + ".";
+    const many = fragments.split(huge);
+    expect(many.length).toBeGreaterThan(1);
+    for (const piece of many) expect(fragments.bytes(piece)).toBeLessThanOrEqual(fragments.MAX);
+    expect(many.join(" ").replace(/\s+/g, " ")).toBe(huge);
+});
+
+test("playback: start speaks, advance walks the fragments, the last one ends it", () => {
     const state = machine.create();
     machine.start(state, "s1", null, ["a", "b"]);
     expect(state.state).toBe("speaking");
+    expect(state.index).toBe(0);
     expect(machine.advance(state)).toBe(true);
-    machine.pause(state);
-    expect(state.state).toBe("paused");
-    expect(state.index).toBe(1);
-    expect(machine.advance(state)).toBe(false);
-    machine.resume(state);
     expect(machine.advance(state)).toBe(false);
     expect(state.state).toBe("idle");
-    expect(machine.start(state, "s1", null, []) || state.state).toBe("idle");
+    machine.start(state, "s1", null, []);
+    expect(state.state).toBe("idle");
 });
 
-test("the pill shows only the session that owns the playback", () => {
-    const state = machine.create();
-    machine.start(state, "s1", "m1", ["a"]);
-    expect(machine.view(state, "s2")).toBeNull();
-    expect(machine.view(state, "s1").state).toBe("speaking");
-    expect(machine.isSpeakingMessage(state, "s1", "m1")).toBe(true);
-    expect(machine.isSpeakingMessage(state, "s1", "m2")).toBe(false);
-});
 
 test("invalid settings fall back to the defaults", () => {
     expect(machine.normalizeConfig({ rate: 99, voice: "x", language: "es" }).rate).toBe(machine.MAX_RATE);

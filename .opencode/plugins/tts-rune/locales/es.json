@@ -1,10 +1,4 @@
 {
-  "command.play": "TTS: leer o reanudar el informe",
-  "command.pause": "TTS: pausar la lectura",
-  "command.stop": "TTS: detener la lectura",
-  "action.read": "Leer en voz alta",
-  "action.pause": "Pausar",
-  "action.resume": "Reanudar",
   "action.stop": "Detener",
   "setting.rate": "Velocidad de lectura",
   "setting.rateDescription": "Multiplicador de velocidad de la voz del sistema",
@@ -18,5 +12,6 @@
   "loadFailed": "No se pudo cargar el mensaje.",
   "voicesFailed": "No se pudieron listar las voces.",
   "action.slower": "Más lento",
-  "action.faster": "Más rápido"
+  "action.faster": "Más rápido",
+  "action.read": "Leer en voz alta"
 }

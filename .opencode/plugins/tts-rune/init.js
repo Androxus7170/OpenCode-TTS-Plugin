@@ -1,7 +1,6 @@
 // TTS: reads a session's assistant report aloud with the system voice. A Read button under each
-// assistant turn reads that turn, pauses it, and resumes it; Stop ends the reading. The host owns
-// the voice: `Audio.SpeakAsync` speaks one fragment at a time, because speech can be stopped but
-// not paused.
+// assistant turn reads that turn and becomes Stop while it does: the host can stop speech but not
+// pause it. `Audio.SpeakAsync` speaks one fragment at a time.
 
 const plugin = require("@opencode/plugin");
 const ui = require("@opencode/ui");
@@ -19,7 +18,6 @@ const STEP_BUTTON = Object.freeze({ size: "small", w: 20, h: 20 });
 module.exports = plugin.defineWindow((ctx) => {
     const Audio = ctx.GetService("Audio");
     const I18n = ctx.GetService("I18n");
-    const Sessions = ctx.GetService("Sessions");
     const Server = ctx.GetService("Server");
     const Toast = ctx.GetService("Toast");
     const Store = ctx.GetService("Store");
@@ -61,7 +59,7 @@ module.exports = plugin.defineWindow((ctx) => {
     }
 
     // Speaks from the current fragment to the end of the report. After each utterance it checks
-    // that this loop is still the active one: a pause or stop during the utterance ended it.
+    // that this loop is still the active one: a stop during the utterance ended it.
     async function run(mine) {
         while (mine === token && state.state === "speaking") {
             const index = state.index;
@@ -90,42 +88,6 @@ module.exports = plugin.defineWindow((ctx) => {
         machine.start(state, sessionId, messageId, pieces);
         notify();
         task.spawn(run, token);
-    }
-
-    function pause() {
-        if (state.state !== "speaking") return;
-        token += 1;
-        machine.pause(state);
-        Audio.StopSpeaking();
-        notify();
-    }
-
-    function resume() {
-        if (state.state !== "paused") return;
-        machine.resume(state);
-        notify();
-        task.spawn(run, ++token);
-    }
-
-    function readLast(sessionId) {
-        const res = Server.Resource(messagesPath(sessionId), 0);
-        const text = report.selectReport(messagesOf(res));
-        if (text === null) {
-            Toast.Info(I18n.T("nothing"));
-            return;
-        }
-        startPlayback(sessionId, null, text);
-    }
-
-    // The pill and the play command: pause what speaks, resume what is paused, or read the last report.
-    function toggle(sessionId) {
-        if (state.state === "speaking") {
-            pause();
-        } else if (state.state === "paused" && state.sessionId === sessionId) {
-            resume();
-        } else {
-            readLast(sessionId);
-        }
     }
 
     async function readMessage(sessionId, messageId) {
@@ -189,20 +151,8 @@ module.exports = plugin.defineWindow((ctx) => {
         voices.Fire();
     }
 
-    const sessionCommand = (id, title, slash, run, enabled) =>
-        ctx.AddCommand({ id: id, title: title, section: "session", slash: { name: slash }, requiresSession: true, enabled: enabled, run: run });
-
-    sessionCommand("play", I18n.T("command.play"), "tts-play", () => {
-        const session = Sessions.Routed();
-        if (session !== null) toggle(session.id);
-    });
-    sessionCommand("pause", I18n.T("command.pause"), "tts-pause", pause, () => state.state === "speaking");
-    sessionCommand("stop", I18n.T("command.stop"), "tts-stop", () => {
-        if (state.state !== "idle") stopAll();
-    }, () => state.state !== "idle");
-
-    // One row under each reply, beside the host's Copy button: Read (Pause while this reply
-    // reads), then Stop, which shows only while something reads.
+    // One row under each reply, beside the host's Copy button: Read (Stop while this reply
+    // reads), then the voice dropdown and the speed steps.
     ctx.AddSlot({
         id: "read",
         at: "session.message.footer",
@@ -212,42 +162,24 @@ module.exports = plugin.defineWindow((ctx) => {
             if (sid === undefined || mid === undefined) return null;
             return view.Memo(`tts-read-${sid}:${mid}`, `${changed.Version()}:${voices.Version()}:${I18n.Locale().id}`, () => {
                 const reading = machine.isSpeakingMessage(state, sid, mid);
-                const resumable = machine.isPausedMessage(state, sid, mid);
-                const children = [];
-                if (reading) {
-                    children.push(
-                        ui.iconButton(READ_BUTTON, {
-                            key: `tts-pause-${mid}`,
-                            icon: "pause",
-                            label: I18n.T("action.pause"),
-                            help: I18n.T("action.pause"),
-                            onPress: view.Handler(pause),
-                        })
-                    );
-                } else {
-                    children.push(
-                        ui.iconButton(READ_BUTTON, {
-                            key: `tts-read-${mid}`,
-                            icon: "play",
-                            label: I18n.T("action.read"),
-                            help: I18n.T("action.read"),
-                            onPress: view.Handler(resumable ? resume : () => readMessage(sid, mid)),
-                        })
-                    );
-                }
-                if (state.state !== "idle") {
-                    children.push(
-                        ui.iconButton(READ_BUTTON, {
-                            key: `tts-stop-${mid}`,
-                            icon: "stop",
-                            label: I18n.T("action.stop"),
-                            help: I18n.T("action.stop"),
-                            onPress: view.Handler(stopAll),
-                        })
-                    );
-                }
+                // While this reply reads, its button is Stop: there is no pause to come back from.
+                const button = reading
+                    ? ui.iconButton(READ_BUTTON, {
+                          key: `tts-stop-${mid}`,
+                          icon: "stop",
+                          label: I18n.T("action.stop"),
+                          help: I18n.T("action.stop"),
+                          onPress: view.Handler(stopAll),
+                      })
+                    : ui.iconButton(READ_BUTTON, {
+                          key: `tts-read-${mid}`,
+                          icon: "play",
+                          label: I18n.T("action.read"),
+                          help: I18n.T("action.read"),
+                          onPress: view.Handler(() => readMessage(sid, mid)),
+                      });
                 return ui.row({ key: "tts-actions", gap: 8, align: "center" }, [
-                    ...children,
+                    button,
                     ui.select(VOICE_SELECT, {
                         key: `tts-voice-${mid}`,
                         label: I18n.T("setting.voice"),

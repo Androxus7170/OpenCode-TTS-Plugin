@@ -1,10 +1,4 @@
 {
-  "command.play": "TTS: read or resume the report",
-  "command.pause": "TTS: pause reading",
-  "command.stop": "TTS: stop reading",
-  "action.read": "Read aloud",
-  "action.pause": "Pause",
-  "action.resume": "Resume",
   "action.stop": "Stop",
   "setting.rate": "Reading speed",
   "setting.rateDescription": "Speed multiplier of the system voice",
@@ -18,5 +12,6 @@
   "loadFailed": "The message could not be loaded.",
   "voicesFailed": "The voices could not be listed.",
   "action.slower": "Slower",
-  "action.faster": "Faster"
+  "action.faster": "Faster",
+  "action.read": "Read aloud"
 }

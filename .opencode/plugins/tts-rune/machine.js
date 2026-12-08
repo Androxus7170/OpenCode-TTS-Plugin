@@ -1,5 +1,5 @@
-// The playback state. The host cannot pause speech, only stop it, so a pause stops the
-// utterance and keeps the fragment it was on; resuming speaks that fragment again.
+// The playback state. The host cannot pause speech, only stop it, so Read becomes Stop while it
+// speaks and nothing keeps a place to come back to.
 
 const MIN_RATE = 0.75;
 const MAX_RATE = 4;
@@ -44,15 +44,6 @@ function stop(state) {
     state.index = 0;
 }
 
-/** A pause keeps the session and its fragments; the current one plays again on resume. */
-function pause(state) {
-    if (state.state === "speaking") state.state = "paused";
-}
-
-function resume(state) {
-    if (state.state === "paused") state.state = "speaking";
-}
-
 /** Moves to the next fragment; false once the report has ended, which stops playback. */
 function advance(state) {
     if (state.state !== "speaking") return false;
@@ -64,20 +55,9 @@ function advance(state) {
     return true;
 }
 
-/** What the pill and the menu show for `sessionId`: null when nothing of its own plays. */
-function view(state, sessionId) {
-    if (state.sessionId !== sessionId || state.state === "idle") return null;
-    return { state: state.state, index: state.index, count: state.fragments.length };
-}
-
-/** Whether the message `messageId` of `sessionId` is the one paused now. */
-function isPausedMessage(state, sessionId, messageId) {
-    return state.state === "paused" && state.sessionId === sessionId && state.messageId === messageId;
-}
-
 /** Whether the message `messageId` of `sessionId` is the one speaking now. */
 function isSpeakingMessage(state, sessionId, messageId) {
     return state.state === "speaking" && state.sessionId === sessionId && state.messageId === messageId;
 }
 
-module.exports = { MIN_RATE, MAX_RATE, DEFAULT_RATE, RATE_STEP, stepRate, normalizeConfig, create, start, stop, pause, resume, advance, view, isSpeakingMessage, isPausedMessage };
+module.exports = { MIN_RATE, MAX_RATE, DEFAULT_RATE, RATE_STEP, stepRate, normalizeConfig, create, start, stop, advance, isSpeakingMessage };

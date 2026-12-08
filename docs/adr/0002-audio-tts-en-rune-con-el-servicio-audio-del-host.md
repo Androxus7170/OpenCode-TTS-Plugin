@@ -19,7 +19,9 @@ OpenCode Rune (GUI) no carga el runtime de la TUI: no lee `.opencode/plugins`, n
 - Instalación: la carpeta se copia a `%APPDATA%\rune-opencode\plugins\tts\`; Rune pide confianza la primera vez y otra vez cada vez que cambia un archivo.
 - **Orden de los mensajes**: el servidor responde una página `desc` (lo más reciente primero) y el host la reordena por `time.created`. El plugin hace el mismo ordenado antes de elegir el informe; fiarse del orden de llegada hacía leer la primera frase del turno ("empiezo por revisar…") en lugar del informe final.
 - **Sin volumen para la voz**: `Audio.SpeakAsync` solo acepta `voice` y `rate`. El volumen existe únicamente para clips y vídeo, así que el plugin no ofrece un control de volumen.
-- **Controles**: bajo la respuesta (Leer/Pausar, Detener, desplegable de voces y botones − / + de velocidad en pasos de 0,25×) y por comandos slash. No hay píldora sobre el composer.
+- **Controles**: bajo la respuesta (Leer, que pasa a Detener mientras lee; desplegable de voces y botones − / + de velocidad en pasos de 0,25×). No hay píldora sobre el composer ni comandos de texto: en la GUI se usan los botones.
+- **Sin pausa**: el host solo permite detener el habla, no pausarla, y al no guardar la posición, reanudar exigiría repetir un fragmento. Se prefiere Detener y volver a empezar.
+- **Límite por bytes**: cada llamada admite 32 KiB de UTF-8, así que el corte mide bytes (un acento ocupa dos), no caracteres.
 - **Sin deslizador de velocidad**: el contrato no tiene un nodo deslizador y una pista construida a mano con `onDrag` impedía dibujar toda la fila bajo la respuesta (un slot cuyo render falla no vuelve a dibujarse hasta recargar). La velocidad se cambia con botones.
 - **Claves únicas por respuesta**: el desplegable de cada respuesta lleva en su `key` el id del mensaje; con una clave compartida, Rune abría el de la primera respuesta.
 - Sin tests automatizados de la UI: solo la lógica pura (`report.js`, `fragments.js`, `machine.js`) tiene tests con Bun.
