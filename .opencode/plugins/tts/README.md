@@ -8,6 +8,12 @@ Lee en voz alta el **informe** del último turno en la TUI de opencode. Windows 
 - Controles en la barra de estado y comandos slash de respaldo.
 - Sin auto-play: el informe solo suena al pulsar play.
 
+## OpenCode Rune (GUI)
+
+La TUI y la GUI de OpenCode usan sistemas de plugins distintos y este paquete solo funciona en la TUI. Para la GUI (OpenCode Rune) existe un segundo plugin, en `.opencode/plugins/tts-rune/`, que lee el informe con la voz del sistema a través del servicio `Audio` del propio Rune (sin worker PowerShell ni motor Google).
+
+Instálalo copiando esa carpeta a `%APPDATA%\rune-opencode\plugins\tts\` y reinicia Rune: pedirá confianza la primera vez. Añade bajo cada respuesta del asistente, junto al botón Copiar, un botón «Leer en voz alta» que se convierte en Pausar mientras lee y un botón Detener; también los comandos `/tts-play`, `/tts-pause`, `/tts-stop` y ajustes en Settings para la velocidad y la voz. Lee el informe final del turno, no las frases intermedias. Para probarlo sin instalarlo: `opencode-desktop --plugin-dir <ruta a tts-rune> --plugin-hot`. La pausa es por fragmento: reanudar repite la frase que sonaba.
+
 ## Instalación local
 
 Copia este directorio a `.opencode/plugins/tts/` del proyecto (o a `<config>/plugins/tts/` para todos los proyectos). opencode descubre el directorio automáticamente y carga `index.ts` y `tui.tsx` desde la raíz; no hace falta declararlo.
