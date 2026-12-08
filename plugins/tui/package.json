@@ -9,7 +9,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Asura7170/OpenCode-TTS-Plugin.git",
-    "directory": ".opencode/plugins/tts"
+    "directory": "plugins/tui"
   },
   "bugs": {
     "url": "https://github.com/Asura7170/OpenCode-TTS-Plugin/issues"
