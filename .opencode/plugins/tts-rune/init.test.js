@@ -67,6 +67,73 @@ test("after pause, play resumes the same message instead of restarting it", () =
     expect(state.index).toBe(1);
 });
 
+test("the rate steps by a quarter and stops at both ends", () => {
+    expect(machine.stepRate(2, machine.RATE_STEP)).toBe(2.25);
+    expect(machine.stepRate(2, -machine.RATE_STEP)).toBe(1.75);
+    expect(machine.stepRate(4, machine.RATE_STEP)).toBe(4);
+    expect(machine.stepRate(0.75, -machine.RATE_STEP)).toBe(0.75);
+});
+
+
+// A slot whose render fails draws nothing until the plugin reloads, so one unknown prop hides the
+// whole row. This draws the row and the settings with a ui stand-in that rejects any prop outside
+// the lists below, which name the props the host contract defines for each node.
+test("the row under a reply only passes props the host contract defines", () => {
+    const layout = ["key", "w", "h", "pad", "ml", "label", "help", "role", "cursor", "pin", "onPress"];
+    const known = {
+        button: [...layout, "text", "icon", "size", "disabled", "variant"],
+        iconButton: [...layout, "text", "icon", "size", "disabled", "variant"],
+        select: [...layout, "value", "placeholder", "options", "onChange"],
+        text: [...layout, "size", "color", "tabular", "textAlign"],
+        box: [...layout, "gap", "align", "radius", "fill", "onDrag"],
+    };
+    known.row = known.box;
+    known.col = known.box;
+    const node = (kind) => (...args) => {
+        const styles = kind === "text" ? args.slice(1) : args.slice(0, 2);
+        for (const style of styles) {
+            if (style === null || typeof style !== "object" || Array.isArray(style)) continue;
+            for (const name of Object.keys(style)) {
+                if (known[kind] === undefined) throw new Error("the guard does not know the node " + kind);
+                if (!known[kind].includes(name)) throw new Error(name + " on " + kind + " is not a prop of the host contract");
+            }
+        }
+        return { kind: kind };
+    };
+    const ui = new Proxy({}, { get: (_target, kind) => (kind === "surface" ? () => ({}) : node(kind)) });
+    const registered = { slot: null, settings: [] };
+    const signal = () => ({ Version: () => 0, Fire() {}, Connect: () => () => {} });
+    const services = {
+        Audio: { SpeakAsync: async () => true, StopSpeaking() {}, VoicesAsync: async () => [] },
+        I18n: { T: (key) => key, Locale: () => ({ id: "en" }) },
+        Sessions: { Routed: () => null },
+        Server: { EncodeUri: encodeURIComponent, RequestAsync: async () => ({ ok: true, json: { data: [] } }), Resource: () => ({ json: { data: [] } }) },
+        Toast: { Info() {}, Error() {} },
+        Store: { Value: () => Object.assign(signal(), { Changed: signal(), Get: () => ({ rate: 2, voice: "", language: "" }) }) },
+    };
+    const ctx = {
+        GetService: (name) => services[name],
+        CreateSignal: signal,
+        AddCommand() {},
+        AddSlot: (slot) => { registered.slot = slot; },
+        AddSetting: (setting) => { registered.settings.push(setting); },
+        Disposing: signal(),
+    };
+    const globals = { Plugin: { defineWindow: (setup) => setup(ctx) }, task: { spawn: () => ({}) } };
+    const saved = {};
+    for (const name of Object.keys(globals)) { saved[name] = globalThis[name]; globalThis[name] = globals[name]; }
+    try {
+        const localRequire = (name) => (name === "@opencode/plugin" ? globals.Plugin : name === "@opencode/ui" ? ui : require(__dirname + "/" + name + ".js"));
+        new Function("require", "module", "exports", require("node:fs").readFileSync(__dirname + "/init.js", "utf8"))(localRequire, { exports: {} }, {});
+    } finally {
+        for (const name of Object.keys(globals)) globalThis[name] = saved[name];
+    }
+    const view = { Handler: (fn) => fn, Memo: (_key, _version, draw) => draw() };
+    expect(() => registered.slot.render(view, { sessionId: "s1", messageId: "m1" })).not.toThrow();
+    for (const setting of registered.settings) expect(() => setting.render(view)).not.toThrow();
+});
+
+
 test("fragments never exceed the limit and keep every word", () => {
     const long = Array(60).fill("palabra").join(" ") + ". Otra frase corta.";
     const pieces = fragments.split(long, 50);

@@ -16,5 +16,7 @@
   "empty": "El informe no tiene texto para leer (solo código).",
   "speakFailed": "No se pudo reproducir la voz.",
   "loadFailed": "No se pudo cargar el mensaje.",
-  "voicesFailed": "No se pudieron listar las voces."
+  "voicesFailed": "No se pudieron listar las voces.",
+  "action.slower": "Más lento",
+  "action.faster": "Más rápido"
 }

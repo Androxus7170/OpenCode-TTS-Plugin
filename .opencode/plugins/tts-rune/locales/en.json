@@ -16,5 +16,7 @@
   "empty": "The report has no text to read (only code).",
   "speakFailed": "The voice could not be played.",
   "loadFailed": "The message could not be loaded.",
-  "voicesFailed": "The voices could not be listed."
+  "voicesFailed": "The voices could not be listed.",
+  "action.slower": "Slower",
+  "action.faster": "Faster"
 }

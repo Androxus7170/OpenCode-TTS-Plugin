@@ -13,6 +13,8 @@ const report = require("./report");
 const READ_BUTTON = Object.freeze({ size: "small", w: 20, h: 20, ml: -2 });
 const MUTED = Object.freeze({ size: 12, color: "text-weak" });
 const BODY = Object.freeze({ size: 13, color: "text-base" });
+const VOICE_SELECT = Object.freeze({ w: 170 });
+const STEP_BUTTON = Object.freeze({ size: "small", w: 20, h: 20 });
 
 module.exports = plugin.defineWindow((ctx) => {
     const Audio = ctx.GetService("Audio");
@@ -140,6 +142,42 @@ module.exports = plugin.defineWindow((ctx) => {
         startPlayback(sessionId, messageId, text);
     }
 
+    function voiceOptions() {
+        const options = [{ value: "", label: I18n.T("setting.voiceSystem") }];
+        for (const voice of voiceList !== null && voices.Version() > 0 ? voiceList : []) {
+            options.push({ value: voice.id, label: `${voice.name} (${voice.locale})` });
+        }
+        return options;
+    }
+
+    function setVoice(value) {
+        config.Set({ ...settings(), voice: typeof value === "string" ? value : "" });
+    }
+
+    // The rate steps by a quarter: minus, the current rate, plus. The host has no slider node, and
+    // a hand-built one kept the whole row from drawing, so this uses only buttons and text.
+    function speedControl(view) {
+        const rate = settings().rate;
+        const set = (next) => config.Set({ ...settings(), rate: next });
+        return ui.row({ key: "tts-speed", gap: 4, align: "center" }, [
+            ui.button(STEP_BUTTON, {
+                key: "tts-rate-down",
+                text: "\u2212",
+                label: I18n.T("action.slower"),
+                disabled: rate <= machine.MIN_RATE,
+                onPress: view.Handler(() => set(machine.stepRate(rate, -machine.RATE_STEP))),
+            }),
+            ui.text(`${rate}\u00d7`, BODY, { key: "tts-rate-value", w: 40, textAlign: "center", tabular: true }),
+            ui.button(STEP_BUTTON, {
+                key: "tts-rate-up",
+                text: "+",
+                label: I18n.T("action.faster"),
+                disabled: rate >= machine.MAX_RATE,
+                onPress: view.Handler(() => set(machine.stepRate(rate, machine.RATE_STEP))),
+            }),
+        ]);
+    }
+
     async function loadVoices() {
         if (voiceList !== null) return;
         try {
@@ -172,7 +210,7 @@ module.exports = plugin.defineWindow((ctx) => {
             const sid = props.sessionId;
             const mid = props.messageId;
             if (sid === undefined || mid === undefined) return null;
-            return view.Memo(`tts-read-${sid}:${mid}`, `${changed.Version()}:${I18n.Locale().id}`, () => {
+            return view.Memo(`tts-read-${sid}:${mid}`, `${changed.Version()}:${voices.Version()}:${I18n.Locale().id}`, () => {
                 const reading = machine.isSpeakingMessage(state, sid, mid);
                 const resumable = machine.isPausedMessage(state, sid, mid);
                 const children = [];
@@ -208,7 +246,18 @@ module.exports = plugin.defineWindow((ctx) => {
                         })
                     );
                 }
-                return ui.row({ key: "tts-actions", gap: 2, align: "center" }, children);
+                return ui.row({ key: "tts-actions", gap: 8, align: "center" }, [
+                    ...children,
+                    ui.select(VOICE_SELECT, {
+                        key: `tts-voice-${mid}`,
+                        label: I18n.T("setting.voice"),
+                        options: voiceOptions(),
+                        value: settings().voice,
+                        placeholder: I18n.T("setting.voiceSystem"),
+                        onChange: view.Handler((event) => setVoice(event.value)),
+                    }),
+                    speedControl(view),
+                ]);
             });
         },
     });
@@ -221,7 +270,7 @@ module.exports = plugin.defineWindow((ctx) => {
         render: (view) => {
             const value = settings().rate;
             const step = (delta) => view.Handler(() => config.Set({ ...settings(), rate: Math.round((value + delta) * 100) / 100 }));
-            return ui.row({ key: "tts-rate", w: "full", gap: 8, alignItems: "center" }, [
+            return ui.row({ key: "tts-rate", w: "full", gap: 8, align: "center" }, [
                 ui.text(`${value}\u00d7`, BODY),
                 ui.button({ key: "tts-rate-down", text: "\u2212", size: "small", disabled: value <= machine.MIN_RATE, onPress: step(-0.25) }),
                 ui.button({ key: "tts-rate-up", text: "+", size: "small", disabled: value >= machine.MAX_RATE, onPress: step(0.25) }),

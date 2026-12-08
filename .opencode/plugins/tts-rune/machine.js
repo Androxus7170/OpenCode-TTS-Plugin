@@ -4,6 +4,12 @@
 const MIN_RATE = 0.75;
 const MAX_RATE = 4;
 const DEFAULT_RATE = 2;
+const RATE_STEP = 0.25;
+
+/** One step up or down from `rate`, kept inside the range. */
+function stepRate(rate, delta) {
+    return Math.min(MAX_RATE, Math.max(MIN_RATE, Math.round((rate + delta) * 100) / 100));
+}
 
 /** The effective settings: saved values where valid, defaults elsewhere. */
 function normalizeConfig(raw) {
@@ -74,4 +80,4 @@ function isSpeakingMessage(state, sessionId, messageId) {
     return state.state === "speaking" && state.sessionId === sessionId && state.messageId === messageId;
 }
 
-module.exports = { MIN_RATE, MAX_RATE, DEFAULT_RATE, normalizeConfig, create, start, stop, pause, resume, advance, view, isSpeakingMessage, isPausedMessage };
+module.exports = { MIN_RATE, MAX_RATE, DEFAULT_RATE, RATE_STEP, stepRate, normalizeConfig, create, start, stop, pause, resume, advance, view, isSpeakingMessage, isPausedMessage };
