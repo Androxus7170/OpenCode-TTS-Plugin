@@ -64,9 +64,14 @@ function view(state, sessionId) {
     return { state: state.state, index: state.index, count: state.fragments.length };
 }
 
+/** Whether the message `messageId` of `sessionId` is the one paused now. */
+function isPausedMessage(state, sessionId, messageId) {
+    return state.state === "paused" && state.sessionId === sessionId && state.messageId === messageId;
+}
+
 /** Whether the message `messageId` of `sessionId` is the one speaking now. */
 function isSpeakingMessage(state, sessionId, messageId) {
     return state.state === "speaking" && state.sessionId === sessionId && state.messageId === messageId;
 }
 
-module.exports = { MIN_RATE, MAX_RATE, DEFAULT_RATE, normalizeConfig, create, start, stop, pause, resume, advance, view, isSpeakingMessage };
+module.exports = { MIN_RATE, MAX_RATE, DEFAULT_RATE, normalizeConfig, create, start, stop, pause, resume, advance, view, isSpeakingMessage, isPausedMessage };

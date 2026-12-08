@@ -1,7 +1,7 @@
 // TTS: reads a session's assistant report aloud with the system voice. A Read button under each
-// assistant turn reads that turn; the composer pill plays, pauses, resumes and stops the session's
-// last report. The host owns the voice: `Audio.SpeakAsync` speaks one fragment at a time, because
-// speech can be stopped but not paused.
+// assistant turn reads that turn, pauses it, and resumes it; Stop ends the reading. The host owns
+// the voice: `Audio.SpeakAsync` speaks one fragment at a time, because speech can be stopped but
+// not paused.
 
 const plugin = require("@opencode/plugin");
 const ui = require("@opencode/ui");
@@ -174,6 +174,7 @@ module.exports = plugin.defineWindow((ctx) => {
             if (sid === undefined || mid === undefined) return null;
             return view.Memo(`tts-read-${sid}:${mid}`, `${changed.Version()}:${I18n.Locale().id}`, () => {
                 const reading = machine.isSpeakingMessage(state, sid, mid);
+                const resumable = machine.isPausedMessage(state, sid, mid);
                 const children = [];
                 if (reading) {
                     children.push(
@@ -192,7 +193,7 @@ module.exports = plugin.defineWindow((ctx) => {
                             icon: "play",
                             label: I18n.T("action.read"),
                             help: I18n.T("action.read"),
-                            onPress: view.Handler(() => readMessage(sid, mid)),
+                            onPress: view.Handler(resumable ? resume : () => readMessage(sid, mid)),
                         })
                     );
                 }

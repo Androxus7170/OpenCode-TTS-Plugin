@@ -52,6 +52,21 @@ test("flattening keeps prose and accents, drops code and marks", () => {
     expect(report.flatten("Caña, niño, ¿qué?")).toBe("Caña, niño, ¿qué?");
 });
 
+// The button under a reply: play, pause, play again. The third press must resume the paused
+// message, not read it from the start.
+test("after pause, play resumes the same message instead of restarting it", () => {
+    const state = machine.create();
+    machine.start(state, "s1", "m1", ["a", "b", "c"]);
+    machine.advance(state);
+    machine.pause(state);
+    expect(state.index).toBe(1);
+    expect(machine.isPausedMessage(state, "s1", "m1")).toBe(true);
+    expect(machine.isPausedMessage(state, "s1", "m2")).toBe(false);
+    machine.resume(state);
+    expect(state.state).toBe("speaking");
+    expect(state.index).toBe(1);
+});
+
 test("fragments never exceed the limit and keep every word", () => {
     const long = Array(60).fill("palabra").join(" ") + ". Otra frase corta.";
     const pieces = fragments.split(long, 50);
