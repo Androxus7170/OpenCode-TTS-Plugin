@@ -2,11 +2,11 @@
 id = "tts"
 name = "TTS"
 version = "0.1.0"
-contract = "1.0"
-description = "Reads aloud the last assistant report of a session with the system voice: a Read button under each turn, a composer pill, /tts commands and settings"
+contract = "1.15"
+description = "Reads aloud an assistant reply with the system voice: a Read button under each reply, a voice dropdown and speed steps"
 license = "MIT"
 
-os = ["windows"]
+os = ["windows", "macos", "linux"]
 
 [[stores]]
 name = "config"
