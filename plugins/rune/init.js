@@ -55,7 +55,7 @@ module.exports = plugin.defineWindow((ctx) => {
         if (voice !== undefined) {
             const id = machine.speakId(voice);
             if (id !== "") opts.voice = id;
-        } else if (list.length === 0) {
+        } else if (voiceList === null) {
             // The list has not loaded: a saved "roa/es" still becomes the "es" the host accepts.
             const id = machine.speakId({ id: s.voice, locale: "" });
             if (id !== "") opts.voice = id;
@@ -146,8 +146,7 @@ module.exports = plugin.defineWindow((ctx) => {
     function setLanguage(value) {
         const language = machine.baseLanguage(typeof value === "string" ? value : "");
         const next = { ...settings(), language };
-        const matched = machine.voicesIn(voiceList !== null ? voiceList : [], language);
-        if (matched.length > 0 && !matched.some((voice) => voice.id === next.voice)) next.voice = "";
+        next.voice = machine.keptVoice(voiceList !== null ? voiceList : [], language, next.voice);
         config.Set(next);
     }
 
@@ -184,11 +183,11 @@ module.exports = plugin.defineWindow((ctx) => {
             return;
         }
         voices.Fire();
-        // A voice saved while another engine was installed no longer exists: back to the default.
-        const saved = settings().voice;
-        if (saved !== "" && voiceList.length > 0 && !voiceList.some((voice) => voice.id === saved)) {
-            config.Set({ ...settings(), voice: "" });
-        }
+        // A voice saved while another engine was installed, or hidden by the language filter: back
+        // to the default, the same rule as a language change.
+        const current = settings();
+        const kept = machine.keptVoice(voiceList, current.language, current.voice);
+        if (kept !== current.voice) config.Set({ ...current, voice: kept });
     }
 
     // One row under each reply, beside the host's Copy button: Read (Stop while this reply

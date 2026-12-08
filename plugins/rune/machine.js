@@ -100,6 +100,12 @@ function speakId(voice) {
     return safeVoiceId(locale) ? locale : "";
 }
 
+/** The voice to keep among the ones `language` leaves: `voice` when it is in that list, else the
+ *  system default (""). A language with no voices keeps the whole list, so the voice survives. */
+function keptVoice(voices, language, voice) {
+    return filterVoices(voices, language).some((candidate) => candidate !== null && typeof candidate === "object" && candidate.id === voice) ? voice : "";
+}
+
 /** The base languages present in `voices`, sorted, for the language picker. */
 function languagesIn(voices) {
     const seen = new Set();
@@ -147,4 +153,4 @@ function isSpeakingMessage(state, sessionId, messageId) {
     return state.state === "speaking" && state.sessionId === sessionId && state.messageId === messageId;
 }
 
-module.exports = { MIN_RATE, MAX_RATE, DEFAULT_RATE, RATE_STEP, stepRate, normalizeConfig, baseLanguage, voicesIn, filterVoices, languagesIn, repairVoice, repairVoices, safeVoiceId, speakId, create, start, stop, advance, isSpeakingMessage };
+module.exports = { MIN_RATE, MAX_RATE, DEFAULT_RATE, RATE_STEP, stepRate, normalizeConfig, baseLanguage, voicesIn, filterVoices, languagesIn, repairVoice, repairVoices, safeVoiceId, speakId, keptVoice, create, start, stop, advance, isSpeakingMessage };

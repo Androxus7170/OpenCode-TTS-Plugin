@@ -223,6 +223,21 @@ test("the host gets a voice id without the path separator it rejects", () => {
     expect(machine.safeVoiceId("..")).toBe(false);
 });
 
+test("a saved voice survives only while the language filter shows it", () => {
+    const voices = [
+        { id: "gmw/en", name: "English", locale: "en" },
+        { id: "roa/es", name: "Spanish (Spain)", locale: "es" },
+    ];
+    expect(machine.keptVoice(voices, "es", "roa/es")).toBe("roa/es");
+    expect(machine.keptVoice(voices, "es", "gmw/en")).toBe("");
+    expect(machine.keptVoice(voices, "", "gmw/en")).toBe("gmw/en");
+    // A language with no voices falls back to the whole list, so the voice stays visible.
+    expect(machine.keptVoice(voices, "de", "gmw/en")).toBe("gmw/en");
+    // A list that loaded empty, and a voice that is not installed any more, read with the default.
+    expect(machine.keptVoice([], "es", "roa/es")).toBe("");
+    expect(machine.keptVoice(voices, "es", "")).toBe("");
+});
+
 test("a voice the host parsed with the other-languages column is repaired", () => {
     expect(machine.repairVoice({ id: "6", name: "Spanish_(Latin_America) roa/es-419 (es-mx", locale: "es-419" })).toEqual({
         id: "roa/es-419",
