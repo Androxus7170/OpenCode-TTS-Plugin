@@ -16,7 +16,7 @@ OpenCode Rune (GUI) no carga el runtime de la TUI: no lee `.opencode/plugins`, n
 - Sin motor Google ni reproducción de MP3 en Rune; el worker de ADR-0001 sigue siendo la implementación de la TUI.
 - El rate llega al host como multiplicador y Rune lo convierte a `System.Speech.Rate` con `(rate-1)*10` acotado a [-10, 10], así que por encima de ~3x no acelera más.
 - El plugin es Windows-only (`os = ["windows"]`), como el de la TUI.
-- Instalación: la carpeta se copia a `%APPDATA%\rune-opencode\plugins\tts\`; Rune pide confianza la primera vez y otra vez cada vez que cambia un archivo.
+- Código en `plugins/rune/` (junto al de la TUI, `plugins/tui/`; son dos runtimes distintos y ninguno carga al otro). Instalación: la carpeta se copia a `%APPDATA%\rune-opencode\plugins\tts\` en Windows y a `~/.local/share/rune-opencode/plugins/tts/` en Linux y macOS; Rune pide confianza la primera vez y otra vez cada vez que cambia un archivo.
 - **Orden de los mensajes**: el servidor responde una página `desc` (lo más reciente primero) y el host la reordena por `time.created`. El plugin hace el mismo ordenado antes de elegir el informe; fiarse del orden de llegada hacía leer la primera frase del turno ("empiezo por revisar…") en lugar del informe final.
 - **Sin volumen para la voz**: `Audio.SpeakAsync` solo acepta `voice` y `rate`. El volumen existe únicamente para clips y vídeo, así que el plugin no ofrece un control de volumen.
 - **Controles**: bajo la respuesta (Leer, que pasa a Detener mientras lee; desplegable de voces y botones − / + de velocidad en pasos de 0,25×). No hay píldora sobre el composer ni comandos de texto: en la GUI se usan los botones.
