@@ -189,6 +189,10 @@ test("the language of a voice is its base tag", () => {
     expect(machine.baseLanguage("es-419")).toBe("es");
     expect(machine.baseLanguage("ES")).toBe("es");
     expect(machine.baseLanguage("es_BO")).toBe("es");
+    expect(machine.baseLanguage("zh-Hant-TW")).toBe("zh");
+    expect(machine.baseLanguage("chr-US-Qaaa-x-west")).toBe("chr");
+    expect(machine.baseLanguage("es--419")).toBe("");
+    expect(machine.baseLanguage("es-419-")).toBe("");
     expect(machine.baseLanguage("english")).toBe("");
     expect(machine.baseLanguage("")).toBe("");
     expect(machine.baseLanguage(null)).toBe("");

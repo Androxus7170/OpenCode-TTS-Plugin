@@ -26,7 +26,7 @@ function normalizeConfig(raw) {
 /** The base language of a tag such as "es-419": "es"; "" when it is not a language tag. */
 function baseLanguage(tag) {
     const text = tag === null || tag === undefined ? "" : String(tag);
-    const match = /^([a-z]{2,3})(?:-[a-z0-9]{1,8})?$/i.exec(text.trim().replace("_", "-"));
+    const match = /^([a-z]{2,3})(?:-[a-z0-9]{1,8})*$/i.exec(text.trim().replace("_", "-"));
     return match === null ? "" : match[1].toLowerCase();
 }
 
