@@ -1,0 +1,20 @@
+{
+  "command.play": "TTS: leer o reanudar el informe",
+  "command.pause": "TTS: pausar la lectura",
+  "command.stop": "TTS: detener la lectura",
+  "action.read": "Leer en voz alta",
+  "action.pause": "Pausar",
+  "action.resume": "Reanudar",
+  "action.stop": "Detener",
+  "setting.rate": "Velocidad de lectura",
+  "setting.rateDescription": "Multiplicador de velocidad de la voz del sistema",
+  "setting.voice": "Voz",
+  "setting.voiceDescription": "La voz del sistema que lee los informes",
+  "setting.voiceSystem": "Voz predeterminada del sistema",
+  "setting.voiceHint": "Lista las voces con el comando «TTS: listar las voces instaladas».",
+  "nothing": "No hay ningún informe que leer en esta sesión.",
+  "empty": "El informe no tiene texto para leer (solo código).",
+  "speakFailed": "No se pudo reproducir la voz.",
+  "loadFailed": "No se pudo cargar el mensaje.",
+  "voicesFailed": "No se pudieron listar las voces."
+}

@@ -1,0 +1,92 @@
+const { test, expect } = require("bun:test");
+const fragments = require("./fragments");
+const machine = require("./machine");
+const report = require("./report");
+
+// As the server returns a `desc` page: newest first, each with its creation time.
+const at = (created, id, type, text) => ({ id: id, type: type, time: { created: created }, content: text === undefined ? [] : [{ type: "text", text: text }] });
+const messages = [
+    at(50, "a3", "assistant", "## Listo\n\nTodo **bien** con `código`.\n\n```js\nno leer\n```\n| a | b |\n|---|---|\n| 1 | 2 |"),
+    at(40, "a2", "assistant", "Voy a revisarlo."),
+    { id: "a1", type: "assistant", time: { created: 30 }, content: [{ type: "tool", text: "x" }, { type: "reasoning", text: "pensando" }] },
+    at(20, "u1", "user", "hazlo"),
+];
+
+test("the report is the last assistant message with text of the last turn, whatever order the server used", () => {
+    expect(report.selectReport(messages)).toContain("## Listo");
+    expect(report.selectReport(messages)).not.toContain("revisarlo");
+    expect(report.selectReport(messages.slice().reverse())).toContain("## Listo");
+    expect(report.selectReport([{ type: "user" }])).toBeNull();
+    expect(report.selectReport([{ type: "assistant", content: [{ type: "tool" }] }])).toBeNull();
+});
+
+test("the report of a real turn: not the first thing said after the prompt", () => {
+    const turn = [
+        at(900, "a9", "assistant", "## Causa y solución\n\nYa está arreglado."),
+        at(800, "a8", "assistant", "Empiezo por aplicar el arreglo."),
+        at(700, "a7", "assistant", "## Causa raíz\n\nEl orden de la lista."),
+        at(600, "a6", "assistant", "Empiezo por buscar la causa raíz de los dos problemas en el código del plugin y en cómo Rune dibuja esa zona."),
+        { id: "a5", type: "assistant", time: { created: 500 }, content: [{ type: "tool", text: "read" }] },
+        at(400, "u5", "user", "hay 2 problemas que debes encontrar y arreglar"),
+        at(300, "a3", "assistant", "Informe anterior."),
+        at(200, "u2", "user", "arregla el icono"),
+    ];
+    const expected = "## Causa y solución\n\nYa está arreglado.";
+    expect(report.selectReport(turn)).toBe(expected);
+    expect(report.turnReport(turn, "a6")).toBe(expected);
+    expect(report.turnReport(turn, "a5")).toBe(expected);
+    expect(report.turnReport(turn, "a3")).toBe("Informe anterior.");
+    expect(report.turnReport(turn, "missing")).toBeNull();
+    expect(report.turnReport([{ id: "a1", type: "assistant", time: { created: 1 }, content: [{ type: "tool" }] }], "a1")).toBeNull();
+});
+test("flattening keeps prose and accents, drops code and marks", () => {
+    const text = report.flatten(report.selectReport(messages));
+    expect(text).toContain("Listo");
+    expect(text).toContain("Todo bien con código.");
+    expect(text).toContain("a, b");
+    expect(text).toContain("1, 2");
+    expect(text).not.toContain("no leer");
+    expect(text).not.toContain("**");
+    expect(text).not.toContain("---");
+    expect(report.flatten("```\nsolo codigo\n```")).toBe("");
+    expect(report.flatten("Caña, niño, ¿qué?")).toBe("Caña, niño, ¿qué?");
+});
+
+test("fragments never exceed the limit and keep every word", () => {
+    const long = Array(60).fill("palabra").join(" ") + ". Otra frase corta.";
+    const pieces = fragments.split(long, 50);
+    expect(pieces.length).toBeGreaterThan(1);
+    for (const piece of pieces) expect(piece.length).toBeLessThanOrEqual(50);
+    expect(pieces.join(" ").replace(/\s+/g, " ")).toBe(long);
+    expect(fragments.split("Una frase. Otra más.")).toEqual(["Una frase. Otra más."]);
+});
+
+test("playback: start, pause repeats the fragment, advance ends the report", () => {
+    const state = machine.create();
+    machine.start(state, "s1", null, ["a", "b"]);
+    expect(state.state).toBe("speaking");
+    expect(machine.advance(state)).toBe(true);
+    machine.pause(state);
+    expect(state.state).toBe("paused");
+    expect(state.index).toBe(1);
+    expect(machine.advance(state)).toBe(false);
+    machine.resume(state);
+    expect(machine.advance(state)).toBe(false);
+    expect(state.state).toBe("idle");
+    expect(machine.start(state, "s1", null, []) || state.state).toBe("idle");
+});
+
+test("the pill shows only the session that owns the playback", () => {
+    const state = machine.create();
+    machine.start(state, "s1", "m1", ["a"]);
+    expect(machine.view(state, "s2")).toBeNull();
+    expect(machine.view(state, "s1").state).toBe("speaking");
+    expect(machine.isSpeakingMessage(state, "s1", "m1")).toBe(true);
+    expect(machine.isSpeakingMessage(state, "s1", "m2")).toBe(false);
+});
+
+test("invalid settings fall back to the defaults", () => {
+    expect(machine.normalizeConfig({ rate: 99, voice: "x", language: "es" }).rate).toBe(machine.MAX_RATE);
+    expect(machine.normalizeConfig({ rate: "rapido" }).rate).toBe(machine.DEFAULT_RATE);
+    expect(machine.normalizeConfig(null).voice).toBe("");
+});

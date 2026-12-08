@@ -1,0 +1,13 @@
+#:schema https://raw.githubusercontent.com/anomalyco/opencode-rune/dev/plugins/plugin.schema.json
+id = "tts"
+name = "TTS"
+version = "0.1.0"
+contract = "1.0"
+description = "Reads aloud the last assistant report of a session with the system voice: a Read button under each turn, a composer pill, /tts commands and settings"
+license = "MIT"
+
+os = ["windows"]
+
+[[stores]]
+name = "config"
+scope = "global"

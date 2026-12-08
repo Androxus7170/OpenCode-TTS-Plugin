@@ -1,0 +1,20 @@
+{
+  "command.play": "TTS: read or resume the report",
+  "command.pause": "TTS: pause reading",
+  "command.stop": "TTS: stop reading",
+  "action.read": "Read aloud",
+  "action.pause": "Pause",
+  "action.resume": "Resume",
+  "action.stop": "Stop",
+  "setting.rate": "Reading speed",
+  "setting.rateDescription": "Speed multiplier of the system voice",
+  "setting.voice": "Voice",
+  "setting.voiceDescription": "The system voice that reads reports",
+  "setting.voiceSystem": "System default voice",
+  "setting.voiceHint": "List the voices with the command \"TTS: list installed voices\".",
+  "nothing": "There is no report to read in this session.",
+  "empty": "The report has no text to read (only code).",
+  "speakFailed": "The voice could not be played.",
+  "loadFailed": "The message could not be loaded.",
+  "voicesFailed": "The voices could not be listed."
+}
